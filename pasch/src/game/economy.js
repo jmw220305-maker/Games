@@ -53,12 +53,12 @@ export function interest(run, money = run.money) {
   return Math.max(0, Math.min(Math.floor(Math.max(0, money) / eco.interestStep), eco.interestCap));
 }
 
-/** Ladenpreis inkl. Feilscher (−25 %) und Ausverkauf (−50 %), mind. $1. */
+/** Ladenpreis inkl. Feilscher (−25 %) und Ausverkauf (−50 %, nicht bei opts.noSale – Werkstatt), mind. $1. */
 export function priceFor(run, base, opts = {}) {
   if (opts.free) return 0;
   let p = base;
   if (run.vouchers.includes('v_haggle')) p = Math.floor(p * 0.75);
-  if (opts.sale || (run.shop && run.shop.sale)) p = Math.floor(p * 0.5);
+  if (!opts.noSale && (opts.sale || (run.shop && run.shop.sale))) p = Math.floor(p * 0.5);
   for (const t of run.talismans || []) {
     const def = TALISMANS[t.id];
     if (def && def.priceMod && !t.disabled) p = def.priceMod(p, opts.kind || null, run, t);

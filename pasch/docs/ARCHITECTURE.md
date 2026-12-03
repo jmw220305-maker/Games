@@ -59,8 +59,10 @@ ab 1e12 Exponent `"3,1e14"`. `formatMoney(n)` → `"$12"`. `formatMult(x)` → `
 ## 2. game – Datenmodell (JSON)
 
 ```js
-Face  = { v: int /*0 = leer*/, mark: null|'gold'|'ruby'|'azure'|'star'|'echo'|'glass'|'stone'|'clover' }
-Die   = { id: string, sides: 4|6|8, faces: Face[], material: null|'lead'|'bone'|'prism'|'crystal'|'phantom',
+Face  = { v: int /*0 = leer*/, mark: null|'gold'|'ruby'|'azure'|'star'|'echo'|'glass'|'stone'|'clover',
+          weight?: int /*fehlt = 1; Blei = LEAD_WEIGHT (3). Höchstens maxLeadFaces(die) = ⌊sides/2⌋ Bleiflächen*/ }
+Die   = { id: string, sides: 4|6|8, faces: Face[], material: null|'bone'|'prism'|'crystal'|'phantom' /*'lead' nur in
+          Altständen – loadRun wandelt um*/,
           src?: uid /* Würfel gehört zu einem Talisman (Sechster Sinn) – zählt nicht gegen das Limit */ }
 Rolled = { dieId, faceIndex, v /* Logikwert inkl. Stupser – bei hidden NICHT anzeigen ("?") */, hidden: bool,
            held: bool /*gehalten = Teil der Handbildung*/, shackled: bool /*Fessel: bleibt beim Nachwurf nicht liegen*/,
@@ -87,7 +89,7 @@ Run = {
     playedHands: string[], lastHandRank: int, flags: { grudged: dieId[], rebate: int, secondWindUsed, thiefUid? }
   },
   shop: null | { offers: Offer[], packs: Offer[], voucher: Offer|null, rerollCost: int, rerolls: int,
-                 freeRerolls: int /*Ausverkauf*/, sale: bool },
+                 freeRerolls: int /*Ausverkauf*/, sale: bool, workshopUses: int /*Werkstatt-Aktionen in diesem Laden*/ },
   pack: null | { packId, choices: Offer[], picksLeft: int, returnPhase: 'shop'|'blinds' },
   pendingPacks: string[],      // Gratis-Beutel aus Marken (werden automatisch nacheinander geöffnet)
   anteVoucher: string|null, wardenRerolledAnte: int, endless: bool, won: bool, nextUid: int,
@@ -152,7 +154,12 @@ Alle Run-Hooks laufen links → rechts und überspringen deaktivierte Talismane 
 turner, thief, grudge, chill`), `VOUCHERS` (`price`, `requires`, `apply(run)`), `PACKS` (`price, kind, size, picks,
 weight`), `TAGS` (`timing:'now'|'shop'|'round'|'warden'|'tag'`, `pack?`), `CUPS` (`unlock` = Erfolgs-ID, `targetMul?`,
 `apply(run)`), `STAKES` (1–5), `ACHIEVEMENTS` (`check(stats)`, `unlocks:{kind:'cup', id}|null`).
-Prägungen/Materialien: `MARK_INFO`, `MATERIAL_INFO` (name, desc, glyph, hue) aus `constants.js`.
+Prägungen/Materialien: `MARK_INFO`, `MATERIAL_INFO` (name, desc, glyph, hue) aus `constants.js`; Blei: `LEAD_INFO`,
+`LEAD_WEIGHT`, `maxLeadFaces(die)`; Werkstatt: `WORKSHOP_PRICES` ({value, mark:{…}, lead, remove}), `WORKSHOP_STEP`.
+`dice.js`: `faceWeight(face)`, `faceWeights(die)`, `faceChance(die, fi)` (0..1), `isLead(face)`, `leadCount(die)`,
+`leadError(die, fi)` (Fehlertext|null), `setLead(die, fi, on)`, `migrateDie(die)` (Material 'lead' → Bleifläche auf der
+höchsten Fläche, idempotent); `rollFaceIndex` würfelt nach den Flächengewichten. Alle (außer setLead/migrateDie) auch
+über `G.*`.
 
 Jedes Inhaltsobjekt hat `id, name, desc` und für die Darstellung `glyph` (1–3 Zeichen, Unicode-Symbole erlaubt,
 keine Emojis) und `hue` (0–360).
@@ -162,11 +169,11 @@ keine Emojis) und `hue` (0–360).
 | target | Argument | Beispiele |
 |---|---|---|
 | `null` | `null` | Sternbilder, Münzwurf, Seher, Phantomhauch, Doppelgänger, Seelenstein, Wunschbrunnen |
-| `{type:'face', count:1}` | `{die, face}` | Goldlack, Rubinstaub, Echo-Rune, Steinmetz, Sternenstaub |
+| `{type:'face', count:1}` | `{die, face}` | Goldlack, Rubinstaub, Echo-Rune, Steinmetz, Sternenstaub, Bleiguss |
 | `{type:'face', count:1, value:true}` | `{die, face, value}` (1 … sides) | Meißel |
 | `{type:'faces', count:2}` | `{faces:[{die, face}, …]}` (1–2 verschiedene) | Azurtinte, Glasbläser, Kleeblatt |
 | `{type:'faces', count:2, exact:true, sameDie:true}` | `{faces:[Vorlage, Ziel]}` | Spiegel |
-| `{type:'die'}` | `{die}` | Bleiguss, Former (nur W6), Prismensplitter, Kristallauge |
+| `{type:'die'}` | `{die}` | Former (nur W6), Prismensplitter, Kristallauge (nicht auf Phantom) |
 | `{type:'rolled', delta:true}` | `{rolled, delta: +1\|-1}` (nur im Wurf) | Stupser |
 | `{type:'rolled'}` | `{rolled}` (nur im Wurf, nicht verdeckt) | Wende |
 
@@ -230,7 +237,14 @@ getRoundRules(run) -> { throws, rerolls, interestCap, interestStep, talismanSlot
 handTable(run) -> [{handId, name, level, chips, mult, plays}]   // Info-Tabelle (geheime erst nach dem ersten Werten)
 describeTalisman(t, run), describeConsumable(c, run), describeHand(id, run), describeWarden(id),
 describeVoucher(id), describeTag(id), describePack(id), describeStake(id), describeOffer(run, offer)
-serializeRun(run) -> string, loadRun(stringOrObject) -> Run|null, isOver(run) -> bool
+serializeRun(run) -> string, loadRun(stringOrObject) -> Run|null /*ruft migrateRun*/, migrateRun(run), isOver(run) -> bool
+// ---- Würfelwerkstatt (nur phase 'shop') ----
+workshopActions(run, dieIdx, faceIdx) -> [{ id:'value'|'mark:<id>'|'lead'|'unmark'|'unlead', kind:'value'|'mark'|'lead'|'remove',
+                   label, price, enabled, reason /*z. B. „Nicht genug Geld“, „Schon Rubin“, „Höchstens 3 Bleiflächen je W6“*/,
+                   values? /*nur value: erlaubte Augenzahlen ≠ aktuelle*/, mark? }]   // [] außerhalb des Ladens/ungültig
+workshop(run, {die, face, action, value?}) -> { ok, events:[money{-price,'Werkstatt'}, faceChange{…, before, chance,
+                   source:'workshop'}], price } | { ok:false, reason }   // shop.workshopUses += 1 → alle weiteren +WORKSHOP_STEP
+workshopPrice(run, base) -> $      // base + workshopUses·STEP, Feilscher, kein Ausverkauf (priceFor opts.noSale)
 anteBase(ante), blindTarget(run, kind, wardenId), interest(run), priceFor(run, basePrice)
 ```
 
@@ -266,7 +280,7 @@ Die UI braucht nichts nachzurechnen: sie zeigt nach jedem Schritt `chips`/`mult`
 Sparschwein) · `talismanBreak {uid}` (Bröckelnde Krone am Partieende, Zündschnur direkt aus `scoreThrow`) · `faceShatter {dieId, faceIndex}` · `roundWon` · `roundLost` ·
 `runWon` · `extraThrow {uid}` (Zweiter Atem) · `freeReroll` (Nachwurf ohne Verbrauch, Zeitschleife) · `newAnte {ante, wardenId}` · `shopReroll` · `packOpen {packId}` ·
 `packClosed` · `gainTalisman {uid, id}` · `gainConsumable {uid, id}` · `consumableUsed {id}` · `levelUp {handId, level}` (Sternbild, Wunschbrunnen, Sternenthron am Partieende) ·
-`faceChange {dieId, faceIndex, v?, mark?}` · `dieChange {dieId, material?|sides?}` · `gainDie {dieId}` ·
+`faceChange {dieId, faceIndex, v?, mark?, weight?, chance?, before?, source?}` (Bleiguss/Werkstatt: weight + chance) · `dieChange {dieId, material?|sides?}` · `gainDie {dieId}` ·
 `replaceDie {index, dieId, oldDieId}` · `voucher {id}` · `sold {kind, uid}` · `move {from, to}` ·
 `message {text}` · aus `meta`: `unlock {kind:'cup'|'stake', id, stake?}` · `achievement {id}`.
 
@@ -303,7 +317,9 @@ z. B. `profile = G.meta.migrateProfile(load(G.meta.PROFILE_KEY, null))`, `run = 
 `node tools/sim.mjs --runs N --seed S --cup ID --stake N [--verbose] [--samples K]`. Spielt N Läufe headless: Halten nach
 Monte-Carlo-Erwartungswert über Kandidaten (gleiche Augen, Straßenfenster, Parität …), Nachwürfe solange der
 Erwartungswert steigt, Talismankauf nach echtem Nutzen (letzte 24 Würfe des Bots mit/ohne Talisman neu gewertet),
-levelt die Haupthand, benutzt Werkzeuge mit einfacher Zielwahl. Meldet Siegquote, Endstation je Einsatz, Niederlagen
+levelt die Haupthand, benutzt Werkzeuge mit einfacher Zielwahl (Bleiguss: Fläche mit der Wunsch-Augenzahl) und nach den
+Käufen die Würfelwerkstatt (1/2 → höchste Augenzahl, Blei auf die höchste Fläche, Rubin darauf; nur mit Geld über
+Reserve + $4). `--no-workshop` schaltet die Werkstatt ab (Vergleich); die Ausgabe zeigt Ø Werkstatt-Aktionen/-Ausgaben. Meldet Siegquote, Endstation je Einsatz, Niederlagen
 nach Partie/Wächter, Punkte je Wurf und Geld je Einsatz. `playRun(seed, {cup, stake, fast})` ist exportiert
 (`fast:true` = Preis-Heuristik statt Neuwertung, für Tests). Ergebnisse: DESIGN §14.
 `--by-talisman [--min-runs K]` (auch bei `--verbose`): je Talisman Läufe mit Besitz, Siegquote, Ø End-Einsatz, erwartete
@@ -411,7 +427,10 @@ createTray(container, {maxSize=88, minSize=30}) -> {
   onLand(i, impact), onBounce(i, impact), onLaunch(), onHighlight(i, k) }  // Hooks für Sounds (Zuweisung)
 ```
 DOM-Zustand je Würfel: `.die[data-index][data-value][data-face][data-hidden]`, Klassen `die--held`, `die--scoring`,
-`die--rolling`, `die--debuffed`, `die--shackled`, `die--m-<material>`, `die--w<sides>`. Größe über `--die-size` (Schale setzt sie).
+`die--rolling`, `die--debuffed`, `die--shackled`, `die--m-<material>`, `die--w<sides>`. Flächen: `.die-face.mk-<mark>`,
+`.is-lead` (+ `.die-lead` = Bleiplatte am unteren Rand) – Blei wird nur auf der betroffenen Fläche gemalt; `faceHTML`
+ist exportiert (der Inspektor nutzt dieselbe Darstellung). Beim Wurf wird jede Fläche höchstens einmal auf den Würfel
+gemalt (sichtbare Seiten werden im schnellen Drehen neu belegt). Größe über `--die-size` (Schale setzt sie).
 
 Testseite `tools/fx-test.html` (`?nogl` = CSS-Hintergrund): Würfel werfen/halten/umdrehen, alle Effekte per Knopf.
 
@@ -453,6 +472,10 @@ fliegenden Münzen) → `shop` (↔ `pack`) → `blinds` … → `gameover` (Sie
   Form mit allen Flächen, Zustände (gehalten, gefesselt, geschwächt durch Bleiernen/Groll, gestupst, verdeckt),
   Muster-Status („✓ zählt für Paar“ / „Gehalten, zählt aber nicht“). Nicht während Wurf/Wertung; nach dem Halten
   aktualisiert `refreshTooltip(el)` den offenen Tooltip.
+- Würfelwerkstatt (`components/workshop.js`, `openWorkshop(app)` → Promise beim Schließen; Knopf „Werkstatt“/Taste W im
+  Laden): Würfelliste · Werkbank (Holz/Messing, `dieNet` des Würfels, Vorschau vorher → nachher mit `faceTile` und
+  „fällt zu ca. X %“) · Aktionen (Augenzahl-Knöpfe, Prägungs-/Blei-/Entfernen-Etiketten mit Preis). „Kaufen“ sitzt in der
+  klebenden Knopfleiste (`.ws-bar`), ruft `G.workshop`; Fehler → `nope` + `deny`, Kauf → `buy`-Sound, Münzen, Geld tickt.
 - Würfel-Inspektor (`components/inspector.js`): zeigt alle Würfel als Netz (alle Flächen) – Ziel für Werkzeuge,
   auch als reine Ansicht („Deine Würfel“).
 - Talismane: Karten mit `glyph` + Farbe aus `hue`, Seltenheitsrand, Tooltip mit `describe()`, Drag & Drop zum

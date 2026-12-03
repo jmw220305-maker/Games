@@ -12,7 +12,7 @@ import { HANDS, HAND_ORDER } from '../hands.js';
 import { STAR_PRICE, TOOL_PRICE, MYSTIC_PRICE } from '../constants.js';
 import { talismansByRarity } from './talismans.js';
 import { acquireTalisman, addConsumable, syncRolledToDice, clampV } from '../inventory.js';
-import { makeDie, oppositeFaceIndex } from '../dice.js';
+import { makeDie, oppositeFaceIndex, leadError, setLead, faceChance } from '../dice.js';
 import { pick } from '../../core/rng.js';
 
 const STAR_NAMES = {
@@ -31,6 +31,14 @@ const STAR_NAMES = {
 };
 
 const list = [];
+
+/** Material-Mystik: Phantom-Würfel behalten ihr Material (sonst zählten sie plötzlich gegen das Würfellimit),
+ *  gleiches Material wäre verschwendet. */
+function materialError(die, mat) {
+  if (die.material === 'phantom') return 'Phantom-Würfel behalten ihr Material';
+  if (die.material === mat) return 'Der Würfel ist schon aus diesem Material';
+  return null;
+}
 
 for (const handId of HAND_ORDER) {
   const [name, glyph] = STAR_NAMES[handId];
@@ -100,7 +108,9 @@ list.push(
     use(run, t) {
       const [a, b] = t.faces;
       const die = run.dice[a.die];
-      die.faces[b.face] = { v: die.faces[a.face].v, mark: die.faces[a.face].mark };
+      // Wert + Prägung werden kopiert; Blei (Gewicht) gehört zur Fläche selbst und bleibt, wie es war
+      die.faces[b.face].v = die.faces[a.face].v;
+      die.faces[b.face].mark = die.faces[a.face].mark;
       syncRolledToDice(run);
       return [{ type: 'faceChange', dieId: die.id, faceIndex: b.face, v: die.faces[b.face].v, mark: die.faces[b.face].mark }];
     },
@@ -113,15 +123,16 @@ list.push(
   markTool('t_stone', 'Steinmetz', 'stone', 1, '■', 30, 'Stein-Prägung auf 1 Fläche (Augenzahl bleibt; +50 Punkte, wenn sie im Muster wertet).'),
   markTool('t_clover', 'Kleeblatt', 'clover', 2, '♣', 120, 'Klee-Prägung auf bis zu 2 Flächen (Glückschancen).'),
   {
-    id: 't_lead', name: 'Bleiguss', kind: 'tool', price: TOOL_PRICE, glyph: '⊥', hue: 220,
-    desc: 'Würfel wird Blei: seine höchste Fläche fällt doppelt so oft.',
-    target: { type: 'die' }, usableIn: 'any',
+    id: 't_lead', name: 'Bleiguss', kind: 'tool', price: TOOL_PRICE, glyph: '⊥', hue: 215,
+    desc: 'Beschwert 1 gewählte Fläche mit Blei: sie fällt 3× so oft (W6: 1 Bleifläche ca. 38 %). Höchstens halb so viele Bleiflächen wie Seiten.',
+    target: { type: 'face', count: 1 }, usableIn: 'any',
     validate(run, t) {
-      return run.dice[t.die].material === 'phantom' ? 'Phantom-Würfel lassen sich nicht verändern' : null;
+      return leadError(run.dice[t.die], t.face);
     },
     use(run, t) {
-      run.dice[t.die].material = 'lead';
-      return [{ type: 'dieChange', dieId: run.dice[t.die].id, material: 'lead' }];
+      const die = run.dice[t.die];
+      setLead(die, t.face, true);
+      return [{ type: 'faceChange', dieId: die.id, faceIndex: t.face, weight: die.faces[t.face].weight, chance: faceChance(die, t.face) }];
     },
   },
   {
@@ -201,6 +212,7 @@ list.push(
     id: 'm_prism', name: 'Prismensplitter', kind: 'mystic', price: MYSTIC_PRICE, glyph: '△', hue: 300,
     desc: 'Würfel wird Prisma: beim Werten +10 Multi.',
     target: { type: 'die' }, usableIn: 'any',
+    validate: (run, t) => materialError(run.dice[t.die], 'prism'),
     use(run, t) {
       run.dice[t.die].material = 'prism';
       return [{ type: 'dieChange', dieId: run.dice[t.die].id, material: 'prism' }];
@@ -210,6 +222,7 @@ list.push(
     id: 'm_crystal', name: 'Kristallauge', kind: 'mystic', price: MYSTIC_PRICE, glyph: '✧', hue: 260,
     desc: 'Würfel wird Kristall: beim Werten ×1,5 Multi.',
     target: { type: 'die' }, usableIn: 'any',
+    validate: (run, t) => materialError(run.dice[t.die], 'crystal'),
     use(run, t) {
       run.dice[t.die].material = 'crystal';
       return [{ type: 'dieChange', dieId: run.dice[t.die].id, material: 'crystal' }];

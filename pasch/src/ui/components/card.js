@@ -132,5 +132,7 @@ export function dieSummary(die) {
   const parts = [`W${die.sides}`];
   if (die.material) parts.push(G.MATERIAL_INFO[die.material].name);
   if (marks.length) parts.push(`Prägungen: ${marks.join(', ')}`);
+  const lead = die.faces.filter((f) => f.weight > 1).length;
+  if (lead) parts.push(`${lead}× Blei`);
   return parts.join(' · ');
 }

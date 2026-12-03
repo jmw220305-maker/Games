@@ -10,7 +10,8 @@ export { TAGS, TAG_IDS } from './content/tags.js';
 export { CUPS, CUP_IDS } from './content/cups.js';
 export { STAKES, STAKE_IDS, MAX_STAKE, stakeRules } from './content/stakes.js';
 export { ACHIEVEMENTS, ACHIEVEMENT_IDS } from './content/achievements.js';
-export { MARK_INFO, MATERIAL_INFO, BLIND_NAMES, ANTES_TO_WIN } from './constants.js';
+export { MARK_INFO, MATERIAL_INFO, LEAD_INFO, LEAD_WEIGHT, WORKSHOP_PRICES, WORKSHOP_STEP, maxLeadFaces, BLIND_NAMES, ANTES_TO_WIN } from './constants.js';
+export { faceWeight, faceWeights, faceChance, isLead, leadCount } from './dice.js';
 export { blindTarget, cashoutBreakdown } from './economy.js';
 export * as meta from './meta.js';
 
@@ -40,4 +41,5 @@ export const content = {
   ACHIEVEMENTS: achievements.ACHIEVEMENTS,
   MARK_INFO: constants.MARK_INFO,
   MATERIAL_INFO: constants.MATERIAL_INFO,
+  LEAD_INFO: constants.LEAD_INFO,
 };

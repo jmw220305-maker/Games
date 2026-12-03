@@ -335,6 +335,50 @@ function faceTargets(run, count) {
   return out;
 }
 
+const RUN_HANDS = new Set(['smallrun', 'bigrun', 'skyladder']);
+/** Wunsch-Augenzahl des Bots für einen Würfel: höchste Seite; bei Straßen-Haupthand keine (→ null). */
+function wantValue(run, die) {
+  if (RUN_HANDS.has(mainHand(run))) return null;
+  return die.sides;
+}
+/** Bleiziel: Fläche mit der Wunsch-Augenzahl auf einem Würfel ohne Blei (Bot beschwert höchstens 1 Fläche je Würfel). */
+function leadTarget(run) {
+  for (let di = 0; di < run.dice.length; di++) {
+    const d = run.dice[di];
+    const want = wantValue(run, d);
+    if (want == null || G.leadCount(d)) continue;
+    const fi = d.faces.findIndex((f) => f.v === want && f.mark !== 'star');
+    if (fi >= 0) return { die: di, face: fi };
+  }
+  return null;
+}
+
+/** Werkstatt-Heuristik: (1) schwache Fläche (1/2) auf die Wunsch-Augenzahl, (2) Blei auf die Wunsch-Fläche,
+ *  (3) Rubin/Azur auf die Wunsch-Fläche. Nur mit Geld über der Reserve (nach Talismankäufen). */
+function useWorkshop(run, bot, reserve) {
+  if (!bot.workshop) return;
+  for (let guard = 0; guard < 6; guard++) {
+    const plans = [];
+    run.dice.forEach((d, di) => {
+      const want = wantValue(run, d);
+      if (want == null) return;
+      const fi = d.faces.findIndex((f) => f.v > 0 && f.v <= 2 && !f.mark);
+      if (fi >= 0 && d.faces.filter((f) => f.v === want).length < 3) plans.push({ die: di, face: fi, action: 'value', value: want, pri: 3 });
+      const wf = d.faces.findIndex((f) => f.v === want && f.mark !== 'star');
+      if (wf >= 0 && !G.leadCount(d)) plans.push({ die: di, face: wf, action: 'lead', pri: 2 });
+      if (wf >= 0 && !d.faces[wf].mark) plans.push({ die: di, face: wf, action: 'mark:ruby', pri: 1 });
+    });
+    plans.sort((a, b) => b.pri - a.pri || a.die - b.die);
+    let done = false;
+    for (const p of plans) {
+      const a = G.workshopActions(run, p.die, p.face).find((x) => x.id === p.action);
+      if (!a || !a.enabled || run.money - a.price < reserve + 4) continue;
+      if (G.workshop(run, p).ok) { bot.workshopSpent = (bot.workshopSpent || 0) + a.price; done = true; break; }
+    }
+    if (!done) return;
+  }
+}
+
 /** Ziel für ein Verbrauchsgut wählen; null = nicht benutzen (verkaufen). */
 function chooseTarget(run, id) {
   const def = CONSUMABLES[id];
@@ -366,7 +410,10 @@ function chooseTarget(run, id) {
       }
       return null;
     }
-    case 't_lead':
+    case 't_lead': {
+      const t = leadTarget(run);
+      return t ? { target: t } : null;
+    }
     case 'm_prism':
     case 'm_crystal': {
       const di = run.dice.findIndex((d) => !d.material);
@@ -438,7 +485,7 @@ function handlePack(run, bot) {
       let v = 1;
       if (def.kind === 'star') v = def.hand === main ? 10 : HANDS[def.hand].rank >= 1 && HANDS[def.hand].rank <= 6 ? 4 : 1;
       if (def.kind === 'mystic') v = { m_soul: 9, m_crystal: 7, m_prism: 6, m_star: 6, m_double: 5, m_phantom: 5, m_wish: 3 }[def.id] || 2;
-      if (def.kind === 'tool') v = { t_glass: 6, t_ruby: 5, t_chisel: 5, t_echo: 5, t_azure: 4, t_coin: 4, t_gold: 3, t_mirror: 3, t_clover: 3, t_lead: 2, t_seer: 3 }[def.id] || 0;
+      if (def.kind === 'tool') v = { t_glass: 6, t_ruby: 5, t_chisel: 5, t_echo: 5, t_azure: 4, t_coin: 4, t_gold: 3, t_mirror: 3, t_clover: 3, t_lead: 3, t_seer: 3 }[def.id] || 0;
       return { ...x, v };
     });
     ranked.sort((a, b) => b.v - a.v);
@@ -519,6 +566,7 @@ function handleShop(run, bot) {
     }
     break;
   }
+  useWorkshop(run, bot, reserve);
   useInventory(run);
   arrangeTalismans(run, bot);
 }
@@ -538,6 +586,7 @@ export function playRun(seed, opts = {}) {
     snapshots: [],
     fast: !!opts.fast,
     richAt: opts.richAt === undefined ? 22 : opts.richAt,
+    workshop: opts.workshop !== false,
   };
   const log = [];
   const trace = { anteMoney: {}, anteBest: {}, anteThrows: {} };
@@ -583,7 +632,7 @@ export function playRun(seed, opts = {}) {
         break;
       case 'won':
       case 'lost':
-        return { run, won: run.phase === 'won', ante: run.ante, trace, log, owned: [...owned.keys()], ownedAt: Object.fromEntries(owned) };
+        return { run, won: run.phase === 'won', ante: run.ante, trace, log, owned: [...owned.keys()], ownedAt: Object.fromEntries(owned), workshopSpent: bot.workshopSpent || 0 };
       default:
         throw new Error('Unbekannte Phase ' + run.phase);
     }
@@ -605,6 +654,7 @@ function parseArgs(argv) {
     else if (k === '--verbose') a.verbose = true;
     else if (k === '--by-talisman') a.byTalisman = true;
     else if (k === '--min-runs') a.minRuns = +argv[++i];
+    else if (k === '--no-workshop') a.workshop = false;
   }
   return a;
 }
@@ -625,9 +675,13 @@ function main() {
   const ownedAnte = {};
   const firstAnte = {};
   const finals = [];
+  let wsSpent = 0;
+  let wsUses = 0;
   for (let i = 0; i < a.runs; i++) {
     const seed = `${a.seed}-${i}`;
-    const r = playRun(seed, { cup: a.cup, stake: a.stake, samples: a.samples });
+    const r = playRun(seed, { cup: a.cup, stake: a.stake, samples: a.samples, workshop: a.workshop });
+    wsSpent += r.workshopSpent || 0;
+    wsUses += r.run.stats.workshopUses || 0;
     reached[r.ante] = (reached[r.ante] || 0) + 1;
     if (r.won) wins++;
     else {
@@ -660,6 +714,7 @@ function main() {
   const pct = (n) => `${((100 * n) / a.runs).toFixed(1)} %`;
   console.log(`\nPasch-Sim: ${a.runs} Läufe, Becher ${a.cup}, Stufe ${a.stake}, Seed ${a.seed} (${(ms / 1000).toFixed(1)} s)`);
   console.log(`Siegquote: ${pct(wins)}`);
+  console.log(`Werkstatt: ${a.workshop === false ? 'aus' : `Ø ${(wsUses / a.runs).toFixed(1)} Aktionen, Ø $${(wsSpent / a.runs).toFixed(1)} je Lauf`}`);
   console.log('Endstation (Einsatz, bei dem verloren wurde bzw. 8 = gewonnen/verloren in 8):');
   for (const k of Object.keys(reached).sort((x, y) => x - y)) console.log(`  Einsatz ${k}: ${reached[k]} (${pct(reached[k])})`);
   let survived = a.runs;

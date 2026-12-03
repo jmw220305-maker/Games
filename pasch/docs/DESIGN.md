@@ -125,8 +125,8 @@ Regeln:
 Der Spieler besitzt eine **Schale** mit Würfeln (Start: 5 normale W6, Flächen 1–6). Maximal **5 Würfel**
 (+1 durch Privileg „Sechster Würfel“, +1 durch Talisman „Sechster Sinn“; Phantom-Würfel zählen nicht).
 
-Ein Würfel = Form (W4, W6, W8) + Flächen (je Wert + optional Prägung) + optional Material.
-Jede Fläche fällt gleich wahrscheinlich (Ausnahme Blei). Die **Gegenseite** einer Fläche ist die Fläche mit gespiegeltem
+Ein Würfel = Form (W4, W6, W8) + Flächen (je Wert + optional Prägung + optional Blei) + optional Material.
+Jede Fläche fällt gleich wahrscheinlich – außer Bleiflächen (siehe unten). Die **Gegenseite** einer Fläche ist die Fläche mit gespiegeltem
 Index (Standard-W6: 7 − Augen; W8 nach dem Former: 9 − Augen). Würfel, die ein Talisman bringt (Sechster Sinn), und
 Phantom-Würfel zählen nicht gegen das Würfellimit; mehr als 7 Würfel gibt es nie.
 
@@ -142,10 +142,22 @@ Phantom-Würfel zählen nicht gegen das Würfellimit; mehr als 7 Würfel gibt es
 | `stone` | Stein | Fläche behält ihre Augenzahl; +50 Punkte, wenn sie Teil des Musters ist |
 | `clover` | Klee | 1/5: +20 Multi; 1/15: +$20 (unabhängig) |
 
+### Blei (auf einer Fläche, `Face.weight`)
+Blei ist eine Eigenschaft **einzelner Flächen**, kein Würfel-Material mehr. Eine Bleifläche hat Gewicht **3** statt 1
+und fällt entsprechend öfter: W6 mit 1 Bleifläche ca. 38 % (statt 17 %), mit 2 je 30 %, mit 3 je 25 %; W4 mit 1 = 50 %,
+W8 mit 1 = 30 %. **Obergrenze: höchstens ⌊Seiten/2⌋ Bleiflächen je Würfel** (W4: 2, W6: 3, W8: 4) – alle Bleiflächen
+zusammen fallen so höchstens zu 75 %, ein Würfel wird durch Blei nie sicher (100 % geht nur über gleiche Augenzahlen).
+Blei verträgt sich mit allem: Prägung und Material bleiben, Meißel/Werkstatt ändern nur die Augen (das Blei bleibt an
+der Fläche), der Spiegel kopiert Wert + Prägung, aber kein Blei, der Former bringt Flächen 7/8 ohne Blei, eine
+zersprungene Glasfläche behält ihr Blei. Phantom-Würfel dürfen Bleiflächen haben.
+Darstellung: Bleiplatte mit Gewicht-Symbol am unteren Rand **nur dieser Fläche** (Schale, Inspektor, Werkstatt;
+Tooltip-Chips mit grauer Unterkante); Tooltip und Inspektor nennen „fällt zu ca. X %“. Alte Spielstände mit Material
+`lead` werden beim Laden umgewandelt: Bleifläche auf der höchsten Fläche, Material weg (auch Würfel in einem offenen
+Würfelbeutel).
+
 ### Materialien (ganzer Würfel)
 | ID | Name | Wirkung |
 |---|---|---|
-| `lead` | Blei | höchste Fläche fällt doppelt so oft |
 | `bone` | Knochen | beim Werten +2× Augen als zusätzliche Punkte |
 | `prism` | Prisma | beim Werten +10 Multi |
 | `crystal` | Kristall | beim Werten ×1,5 Multi |
@@ -262,7 +274,7 @@ gewertete Hand. Zahlen mit (B) wurden nach der Bot-Auswertung (§14) angepasst.
     nicht mehr „immer“, behält dafür seine Augen).
 60. `jinx` **Pechvogel** – Gewinnt dauerhaft +3 Multi, jedes Mal wenn eine Klee-Fläche kein Glück bringt · $5.
 61. `gold_vein` **Goldader** – Abrechnung: +$1 je Gold-Prägung auf deinen Würfeln (max. $4) *(nicht kopierbar)* · $5.
-62. `leadfoot` **Bleifuß** – Gewertete Blei-Würfel geben +40 Punkte und +2 Multi · $4.
+62. `leadfoot` **Bleifuß** – Jede gewertete Bleifläche gibt +40 Punkte und +2 Multi · $4 (zählt die Fläche, die oben liegt).
 63. `tetra` **Tetraeder** – +4 Multi je gewertetem W4 (B, war +5) · $4.
 64. `octa` **Oktaeder** – Gewertete W8 geben +Punkte in Höhe ihrer fünffachen Augen · $5.
 65. `anchor` **Anker** – Wertet der linke Würfel der Schale, gibt er +Multi in Höhe seiner dreifachen Augen · $5.
@@ -288,7 +300,7 @@ gewertete Hand. Zahlen mit (B) wurden nach der Bot-Auswertung (§14) angepasst.
 83. `champion` **Recke** – ×2 Multi in Wächter-Partien · $6.
 84. `ward_seal` **Schutzsiegel** – Zu Beginn jeder Wächter-Partie sinkt ihr Ziel um 20 % *(nicht kopierbar)* · $6.
 85. `regular` **Stammkunde** – Im Laden ist das erste Neu-mischen gratis; Talismane im Laden kosten $1 weniger *(nicht kopierbar)* · $6.
-86. `alchemist` **Alchemist** – +5 Multi je Würfel mit Material in der Schale (Phantom zählt doppelt) · $6.
+86. `alchemist` **Alchemist** – +5 Multi je Würfel mit Material in der Schale (Phantom zählt doppelt) · $6. Blei ist kein Material mehr.
 87. `master` **Meisterbrief** – +4 Multi je Stufe der gewerteten Hand über Stufe 1 · $6.
 
 **Selten**
@@ -331,13 +343,17 @@ Je Hand eins: `c_scatter` Streulicht, `c_pair` Zwillinge, `c_twopair` Doppelster
 | `t_glass` | Glasbläser | Glas auf bis zu 2 Flächen |
 | `t_stone` | Steinmetz | Stein auf 1 Fläche (Augen bleiben; +50 Punkte im Muster) |
 | `t_clover` | Kleeblatt | Klee auf bis zu 2 Flächen |
-| `t_lead` | Bleiguss | Würfel wird Blei |
+| `t_lead` | Bleiguss | 1 gewählte Fläche wird Blei (Gewicht 3, max. ⌊Seiten/2⌋ Bleiflächen je Würfel); Material/Prägung bleiben |
 | `t_shaper` | Former | W6 → W8 (Flächen 7 und 8 neu) |
 | `t_coin` | Münzwurf | Geld verdoppeln (max. +$20) |
 | `t_seer` | Seher | erzeugt bis zu 2 zufällige Sternbilder (freie Plätze) |
 | `t_nudge` | Stupser | *nur im Wurf*: ein geworfener Würfel zeigt ±1 (1 … Seitenzahl, nur dieser Wurf; Prägung bleibt) |
 | `t_flip` | Wende | *nur im Wurf*: ein geworfener Würfel dreht auf die Gegenseite (gespiegelte Fläche) |
 
+Werkzeuge sind die günstige Alternative zur Würfelwerkstatt (§7): $3 für eine Prägung (Azur/Glas/Klee sogar auf 2
+Flächen) gegenüber $5–6 (+$1 je weiterer Aktion) in der Werkstatt, Meißel $3 gegenüber $4, Bleiguss $3 gegenüber $4 –
+dafür nur zufällig im Angebot. Werkzeug-Preise unverändert (geprüft: das Verhältnis passt).
+Prisma/Kristall (Mystik) wirken nicht auf Phantom-Würfel (sie zählten sonst plötzlich gegen das Würfellimit).
 Werkzeuge wirken auch während einer Partie; ändert sich die gerade gezeigte Fläche, zeigt der Würfel sofort den neuen
 Wert. Verdeckte Würfel können nicht gestupst/gewendet werden. Ein Fehlschlag (ungültiges Ziel, kein Platz) verbraucht
 nichts.
@@ -409,10 +425,29 @@ Beutel (Inhalt wird geöffnet, man wählt):
 | `p_mystic` | Mystikbeutel | $6 | wähle 1 aus 2 Mystik-Gütern |
 | `p_mega_star` | Großer Sternbeutel | $8 | wähle 2 aus 5 Sternbildern |
 
-Würfel im Würfelbeutel: zufällige Form (75 % W6, 15 % W4, 10 % W8), 1–3 Prägungen (Stern seltener), 30 % Material
-(kein Phantom). Ist das Würfellimit nicht erreicht, darf er auch zusätzlich in die Schale.
+Würfel im Würfelbeutel: zufällige Form (75 % W6, 15 % W4, 10 % W8), 1–3 Prägungen (Stern seltener), 25 % Material
+(Knochen/Prisma/Kristall), 30 % eine Bleifläche (meist auf einer geprägten Fläche). Ist das Würfellimit nicht erreicht, darf er auch zusätzlich in die Schale.
 Werkzeuge/Mystik aus Beuteln: sofort benutzen (Ziel wählen) oder in einen freien Platz legen. „Nur im Wurf“-Werkzeuge
 können nur behalten werden. Talismane aus Beuteln brauchen einen freien Platz.
+
+### Würfelwerkstatt (Knopf „Werkstatt“ im Laden, Taste W)
+Jede Seite jedes Würfels einzeln umbauen: links Würfel wählen, auf der Werkbank (Netz aller Flächen, W4/W6/W8) eine
+Fläche wählen, rechts eine Aktion für **genau diese Fläche**; Vorschau „vorher → nachher“ inkl. „fällt zu ca. X %“,
+dann Kaufen (nicht leistbar: Wackeln + Abweisen; Kauf: Münzen, Geld zählt herunter, Fläche ploppt).
+
+| Aktion | Grundpreis |
+|---|---|
+| Augenzahl setzen (1 … Seitenzahl; Prägung/Blei bleiben) | $4 |
+| Prägung anbringen/ersetzen: Gold, Azur, Stein, Klee | $5 |
+| Prägung: Rubin, Echo, Glas | $6 |
+| Prägung: Stern | $9 |
+| Blei anbringen (gleiche Obergrenze wie Bleiguss) | $4 |
+| Prägung entfernen / Blei entfernen | $1 |
+
+Regeln: **jede Werkstatt-Aktion verteuert alle weiteren Werkstatt-Aktionen in diesem Laden um +$1** (Reset im nächsten
+Laden; gespeichert in `shop.workshopUses`). Feilscher (−25 %) wirkt, die Ausverkauf-Marke nicht, Stammkunde nicht (nur
+Talismane). Alle Würfel sind bearbeitbar, auch Phantom- und Talisman-Würfel (wie bei Werkzeugen). Nur im Laden (nicht
+bei offenem Beutel). Werkzeuge bleiben die günstigere, zufällige Alternative.
 
 ## 8. Privilegien ($10, eins pro Einsatz im Laden)
 | ID | Name | Wirkung | Voraussetzung |
@@ -553,3 +588,20 @@ Klebrige Finger 0,93–0,97 (vorher 0,91).
 - Wächter: Bleierne ab Einsatz 2, Fixierung erlaubt Hände, die die erste Hand enthalten; Fehlwurf-Regel.
 - Becher: Blau +1 Wurf/−1 Nachwurf (vorher 44 %), Schwarz −1 Nachwurf statt −1 Wurf (vorher 6 %),
   Vierbecher Ziele ×1,5 (vorher 59 %).
+
+**Blei pro Fläche + Würfelwerkstatt** (Bot nutzt Bleiguss auf der höchsten Fläche und nach den Talismankäufen die
+Werkstatt: 1/2 → höchste Augenzahl, Blei auf die höchste Fläche, Rubin darauf – nur mit Geld über Reserve + $4;
+`--no-workshop` zum Vergleich). Holzbecher Stufe 1:
+
+| Seed (Läufe) | vorher (Stand vor dem Umbau) | ohne Werkstatt | mit Werkstatt | Ø Werkstatt je Lauf | Einsatz 1 |
+|---|---|---|---|---|---|
+| A (300) | 18,3 % | 19,3 % | 23,0 % | 1,8 Aktionen / $5,8 | 95,3 % |
+| B (300) | 21,3 % | 20,0 % | 21,3 % | 1,9 / $6,0 | 98,0 % |
+| C (400) | – | 17,0 % | 20,8 % | 1,4 / $4,6 | 97,5 % |
+| D (900, `--by-talisman`) | – | – | 22,3 % | 2,1 / $5,4 | 96,7 % |
+
+Die Werkstatt hebt die Siegquote um ca. 1–4 Prozentpunkte (Mittel ≈ +3), ist also eine Option, kein Selbstläufer.
+Justiert: Augenzahl setzen $3 → **$4** (sonst so billig wie der Meißel; erste Messung mit $3: A 24,0 %, B 21,7 %,
+C 20,8 %). Das neue Blei allein (Bleiguss auf Fläche, Würfelbeutel) ändert die Gesamtquote nicht messbar. `--by-talisman`
+(D, 900 Läufe, mind. 25): kein Talisman über Lift 1,6 (höchste: Echokammer 1,50, Hauptbuch 1,45, Recke 1,44,
+Brennglas 1,41); Bleifuß wird vom Bot zu selten gekauft (< 25 Läufe) für eine Aussage.

@@ -60,13 +60,20 @@ test('Meißel, Spiegel, Bleiguss, Former', () => {
   assert.equal(G.useConsumable(run, c.uid, { faces: [{ die: 0, face: 5 }] }).ok, false, 'genau 2');
   assert.ok(G.useConsumable(run, c.uid, { faces: [{ die: 0, face: 5 }, { die: 0, face: 0 }] }).ok);
   assert.deepEqual(run.dice[0].faces[0], { v: 6, mark: 'ruby' });
+  // Spiegel kopiert Wert + Prägung, das Blei bleibt an seiner Fläche
+  run.dice[0].faces[5].weight = 3;
+  ({ c } = withItem('t_mirror', run));
+  assert.ok(G.useConsumable(run, c.uid, { faces: [{ die: 0, face: 5 }, { die: 0, face: 1 }] }).ok);
+  assert.equal(run.dice[0].faces[1].weight, undefined);
+  assert.equal(run.dice[0].faces[5].weight, 3);
 
   ({ run, c } = withItem('t_lead'));
-  assert.ok(G.useConsumable(run, c.uid, { die: 3 }).ok);
-  assert.equal(run.dice[3].material, 'lead');
-  // Blei: höchste Fläche ~ doppelt so oft
+  assert.equal(G.useConsumable(run, c.uid, { die: 3 }).ok, false, 'Bleiguss braucht eine Fläche');
+  run.dice[3].material = 'crystal';
+  assert.ok(G.useConsumable(run, c.uid, { die: 3, face: 1 }).ok);
+  assert.equal(run.dice[3].material, 'crystal', 'Material bleibt erhalten');
   const { faceWeights } = await_import_dice;
-  assert.deepEqual(faceWeights(run.dice[3]), [1, 1, 1, 1, 1, 2]);
+  assert.deepEqual(faceWeights(run.dice[3]), [1, 3, 1, 1, 1, 1]);
 
   ({ run, c } = withItem('t_shaper'));
   assert.ok(G.useConsumable(run, c.uid, { die: 2 }).ok);

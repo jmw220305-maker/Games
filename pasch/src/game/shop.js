@@ -79,7 +79,7 @@ function fillOffers(run) {
 /** Neuen Laden aufbauen (nach der Abrechnung). Wertet Laden-Marken aus. */
 export function enterShop(run) {
   const events = [];
-  run.shop = { offers: [], packs: [], voucher: null, rerollCost: SHOP_REROLL_BASE, rerolls: 0, freeRerolls: 0, sale: false };
+  run.shop = { offers: [], packs: [], voucher: null, rerollCost: SHOP_REROLL_BASE, rerolls: 0, freeRerolls: 0, sale: false, workshopUses: 0 };
   // Marken für den Laden
   const remaining = [];
   for (const g of run.tags) {

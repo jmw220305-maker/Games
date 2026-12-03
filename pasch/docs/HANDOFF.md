@@ -77,3 +77,15 @@
 - Karten-Zähler: `def.badge(t)` (belt.js `badgeFor` fragt ihn zuerst). Zündschnur zerbricht direkt aus `scoreThrow`
   (`talismanBreak` → play.js `breakCard`), Leuchtturm erzeugt `retrigger`-Schritte ohne `dieIndex` (Popup an der Karte).
 - Bot-Auswertung je Talisman: `node tools/sim.mjs --runs 400 --seed B --by-talisman` (Lift-Spalte, DESIGN §14).
+
+## Blei pro Fläche & Würfelwerkstatt
+- Blei = `Face.weight` (3), nicht mehr Material. Immer über `G.isLead(face)`, `G.faceChance(die, fi)`, `G.leadCount(die)`,
+  `G.maxLeadFaces(die)` fragen; `dice.leadError/setLead` für Logik. `loadRun` → `migrateRun` wandelt Altstände um.
+- Bleiguss zielt jetzt auf eine Fläche (`{die, face}`); Spiegel kopiert kein Blei; Glasbruch behält es.
+- Darstellung: `faceHTML` in die.js (Klasse `is-lead`, Element `.die-lead`) – Inspektor/Werkstatt nutzen dieselbe Funktion.
+  Inspektor-Netz: Badge `.net-lead` „38%“; Tooltip: Zeile „Bleifläche – fällt zu ca. X %“ bzw. „Blei auf Fläche …“.
+  Prozentangaben als „ca. X %“ (die Pixelschrift zeichnet „~“ wie ein Minus).
+- Werkstatt: `G.workshopActions(run, d, f)` / `G.workshop(run, {die, face, action, value})`; Preise in
+  `constants.WORKSHOP_PRICES`, Aufschlag `WORKSHOP_STEP` je Aktion pro Laden (`shop.workshopUses`). UI `components/workshop.js`.
+- Mystik Prisma/Kristall verweigern Phantom-Würfel (vorher wurde Phantom überschrieben → Würfel zählte gegen das Limit).
+- E2E: `workshopVisit` in tools/e2e.mjs (Blei/Augenzahl kaufen, nicht leistbar, Anzahl gezeichneter Bleiflächen).

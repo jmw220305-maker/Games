@@ -1,7 +1,7 @@
 // Würfel: Erzeugen, Werfen, Flächen.
 import { next, weighted, pick, int, chance } from '../core/rng.js';
 // (pick wird für Materialien verwendet)
-import { MARKS } from './constants.js';
+import { MARKS, LEAD_WEIGHT, maxLeadFaces } from './constants.js';
 
 export function nextUid(run, prefix) {
   run.nextUid = (run.nextUid || 0) + 1;
@@ -21,21 +21,49 @@ export function countedDice(run) {
   return run.dice.filter((d) => d.material !== 'phantom' && !d.src).length;
 }
 
+/** Gewicht einer Fläche (Standard 1, Blei = LEAD_WEIGHT). */
+export function faceWeight(face) {
+  return face && Number.isFinite(face.weight) && face.weight > 0 ? face.weight : 1;
+}
+export const isLead = (face) => faceWeight(face) > 1;
+export const leadCount = (die) => die.faces.filter(isLead).length;
+
 export function faceWeights(die) {
-  const w = die.faces.map(() => 1);
+  return die.faces.map(faceWeight);
+}
+
+/** Wahrscheinlichkeit (0..1), dass Fläche fi oben liegt. */
+export function faceChance(die, fi) {
+  const w = faceWeights(die);
+  const total = w.reduce((a, b) => a + b, 0);
+  return total > 0 ? w[fi] / total : 0;
+}
+
+/** Fläche fi mit Blei beschweren → Fehlertext | null (ändert nichts bei Fehler). */
+export function leadError(die, fi) {
+  const f = die.faces[fi];
+  if (!f) return 'Fläche wählen';
+  if (isLead(f)) return 'Diese Fläche ist schon aus Blei';
+  const max = maxLeadFaces(die);
+  if (leadCount(die) >= max) return `Höchstens ${max} Bleiflächen je W${die.sides}`;
+  return null;
+}
+export function setLead(die, fi, on = true) {
+  if (on) die.faces[fi].weight = LEAD_WEIGHT;
+  else delete die.faces[fi].weight;
+}
+
+/** Altstand: Material 'lead' (ganzer Würfel) → Bleifläche auf der höchsten Fläche. Idempotent. */
+export function migrateDie(die) {
+  if (!die || !Array.isArray(die.faces)) return die;
   if (die.material === 'lead') {
+    die.material = null;
     let hi = -1;
     let hiIdx = 0;
-    die.faces.forEach((f, i) => {
-      const v = f.v;
-      if (v > hi) {
-        hi = v;
-        hiIdx = i;
-      }
-    });
-    w[hiIdx] = 2;
+    die.faces.forEach((f, i) => { if (f.v > hi) { hi = f.v; hiIdx = i; } });
+    if (die.faces[hiIdx] && !isLead(die.faces[hiIdx])) die.faces[hiIdx].weight = LEAD_WEIGHT;
   }
-  return w;
+  return die;
 }
 
 /** → faceIndex */
@@ -70,6 +98,12 @@ export function randomSpecialDie(run, stream) {
     const fi = idxs.splice(j, 1)[0];
     die.faces[fi].mark = weighted(stream, MARKS.map((m) => [m, m === 'star' ? 1 : 3]));
   }
-  if (chance(stream, 0.3)) die.material = pick(stream, ['lead', 'bone', 'prism', 'crystal']);
+  if (chance(stream, 0.25)) die.material = pick(stream, ['bone', 'prism', 'crystal']);
+  // Bleiflächen (früher Material): 30 % ein Würfel mit 1 Bleifläche, bevorzugt auf einer geprägten Fläche
+  if (chance(stream, 0.3)) {
+    const marked = die.faces.map((f, i) => (f.mark ? i : -1)).filter((i) => i >= 0);
+    const pool = marked.length && chance(stream, 0.6) ? marked : die.faces.map((_, i) => i);
+    die.faces[pick(stream, pool)].weight = LEAD_WEIGHT;
+  }
   return die;
 }

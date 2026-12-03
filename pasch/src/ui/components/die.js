@@ -73,6 +73,8 @@ function faceHTML(face, sides, hidden) {
   if (mark === 'stone') { cls += ' is-stone'; html = '<span class="die-stone-specks"></span>' + html; }
   if (mark === 'clover') html += '<span class="die-corner die-clover">♣</span>';
   if (mark === 'gold' || mark === 'star' || mark === 'glass') html += '<span class="die-sheen"></span>';
+  // Blei: NUR diese Fläche trägt eine Bleiplatte (unten) mit Gewicht-Symbol – der Würfelkörper bleibt normal
+  if (face && face.weight > 1) { cls += ' is-lead'; html = '<span class="die-lead"></span>' + html; }
   return { cls, html };
 }
 
@@ -80,7 +82,7 @@ const hoverCapable = () => { try { return matchMedia('(hover: hover)').matches; 
 
 /**
  * Würfel-Komponente.
- * @param {object} dieData  Die = {id, sides, faces:[{v, mark}], material}
+ * @param {object} dieData  Die = {id, sides, faces:[{v, mark, weight?}], material}
  * @param {object} [opts]   {value, faceIndex, hidden, index}
  */
 export function createDie(dieData, opts = {}) {
@@ -199,7 +201,7 @@ export function createDie(dieData, opts = {}) {
     // Anzeige-Wert v (inkl. Stupser) kann von der Fläche abweichen → Kopie der Fläche mit v
     const faces = data.faces || [];
     if (fi >= 0 && faces[fi] && v != null && faces[fi].v !== v) {
-      const { cls, html } = faceHTML({ v, mark: faces[fi].mark }, sizeOf(), isHidden);
+      const { cls, html } = faceHTML({ ...faces[fi], v }, sizeOf(), isHidden);
       faceEls[frontSide].className = `die-face s${frontSide} ${cls}`;
       inEls[frontSide].innerHTML = html;
       sideFace[frontSide] = fi;
@@ -269,9 +271,14 @@ export function createDie(dieData, opts = {}) {
     const hiddenSides = [w.back, w.right, w.bottom].filter((s) => s != null);
     const landSide = hiddenSides[(Math.random() * hiddenSides.length) | 0];
     paintDisplay(targetValue, fi, !!o.hidden, landSide);
+    // Jede Fläche höchstens einmal auf dem Würfel (sonst stünde z. B. eine Bleifläche doppelt da): verdeckte Seiten
+    // sofort, die gerade sichtbaren erst im schnellen Drehen (kein sichtbares Umspringen).
     const others = hiddenSides.filter((s) => s !== landSide);
-    const of = otherFaces(fi, others.length);
+    const visibleSides = [w.front, w.top, w.left].filter((s) => s != null && s !== landSide);
+    const of = otherFaces(fi, others.length + visibleSides.length);
     others.forEach((s, k) => paintSide(s, of[k]));
+    let repainted = false;
+    const repaintVisible = () => { repainted = true; visibleSides.forEach((s, k) => paintSide(s, of[others.length + k])); };
 
     // Zielwinkel: Basis der Seite + volle Umdrehungen, immer vorwärts
     const rx0 = rx, ry0 = ry, rz0 = rz;
@@ -318,6 +325,7 @@ export function createDie(dieData, opts = {}) {
         }
         // Rotation (easeOutQuart über die Flugphase, endet kurz nach dem ersten Aufsetzen)
         const pr = Math.min(1, (t - launch) / (rotEnd - launch));
+        if (!repainted && pr > 0.12) repaintVisible();
         const e = rotEase(pr);
         rx = rx0 + (rx1 - rx0) * e;
         ry = ry0 + (ry1 - ry0) * e;
@@ -583,4 +591,5 @@ export function createDie(dieData, opts = {}) {
   return api;
 }
 
+export { faceHTML };
 export default createDie;

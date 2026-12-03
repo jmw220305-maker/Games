@@ -15,7 +15,7 @@ const SCENARIOS = [
     run.dice[0].material = 'crystal';
     run.dice[1].material = 'prism';
     run.dice[2].material = 'bone';
-    run.dice[3] = { ...run.dice[3], sides: 8, material: 'lead', faces: [1, 2, 3, 4, 5, 6, 7, 8].map((v) => ({ v, mark: null })) };
+    run.dice[3] = { ...run.dice[3], sides: 8, material: null, faces: [1, 2, 3, 4, 5, 6, 7, 8].map((v) => (v === 8 ? { v, mark: null, weight: 3 } : { v, mark: null })) };
     run.dice[4] = { ...run.dice[4], sides: 4, faces: [1, 2, 3, 4].map((v) => ({ v, mark: null })) };
     run.round.rolled[3].faceIndex = Math.min(run.round.rolled[3].faceIndex, 7);
     run.round.rolled[4].faceIndex = Math.min(run.round.rolled[4].faceIndex, 3);

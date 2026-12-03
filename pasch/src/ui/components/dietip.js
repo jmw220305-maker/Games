@@ -6,11 +6,14 @@ import { rich } from '../text.js';
 
 const hoverCapable = () => { try { return matchMedia('(hover: hover)').matches; } catch { return false; } };
 
-function faceChip(face, cur) {
+function faceChip(face, cur, die, fi) {
   const m = face.mark ? G.MARK_INFO[face.mark] : null;
+  const lead = G.isLead(face);
   const label = face.mark === 'star' ? '✦' : face.v > 0 ? String(face.v) : '·';
-  return `<span class="dt-f${cur ? ' dt-f--cur' : ''}${m ? ' dt-f--mk' : ''}"${m ? ` style="--mh:${m.hue}" title="${esc(m.name)}"` : ''}>${label}</span>`;
+  const title = [m ? m.name : null, lead ? `Blei: fällt zu ca. ${pct(die, fi)} %` : null].filter(Boolean).join(' · ');
+  return `<span class="dt-f${cur ? ' dt-f--cur' : ''}${m ? ' dt-f--mk' : ''}${lead ? ' dt-f--lead' : ''}"${m ? ` style="--mh:${m.hue}"` : ''}${title ? ` title="${esc(title)}"` : ''}>${label}</span>`;
 }
+const pct = (die, fi) => Math.round(G.faceChance(die, fi) * 100);
 
 /**
  * @param {object} run
@@ -35,16 +38,26 @@ export function dieTip(run, i, hh) {
   else if (mark === 'star') title = 'Fläche: ✦ Stern';
   else if (r.v <= 0) title = 'Fläche: leer';
   else title = `Fläche: ${r.v}`;
+  if (r && !r.hidden && face && G.isLead(face)) title += ' ⊥';
 
   const lines = [];
   // Prägung der aktuellen Fläche
   if (r && r.hidden) lines.push('<div class="dt-row dt-muted">Verdeckt – Prägung unbekannt. Die Augen zählen trotzdem.</div>');
   else if (mi) lines.push(`<div class="dt-row"><span class="dt-ic" style="--mh:${mi.hue}">${esc(mi.glyph)}</span><span><b class="kw kw-name">${esc(mi.name)}</b> – ${rich(mi.desc)}</span></div>`);
   else if (r) lines.push(`<div class="dt-row dt-muted">${r.v > 0 ? 'Keine Prägung auf dieser Fläche.' : 'Leere Fläche: keine Augen, bildet keine Hand.'}</div>`);
+  // Blei: aktuelle Fläche bzw. wo das Blei sitzt
+  const leadIdx = die.faces.map((f, fi) => (G.isLead(f) ? fi : -1)).filter((fi) => fi >= 0);
+  const li = G.LEAD_INFO;
+  if (r && !r.hidden && face && G.isLead(face)) {
+    lines.push(`<div class="dt-row"><span class="dt-ic dt-ic--lead">${esc(li.glyph)}</span><span><b class="kw kw-name">Bleifläche</b> – fällt zu <b>ca. ${pct(die, r.faceIndex)} %</b> (normal ${Math.round(100 / die.faces.length)} %)</span></div>`);
+  } else if (leadIdx.length) {
+    const which = leadIdx.map((fi) => (die.faces[fi].mark === 'star' ? '✦' : die.faces[fi].v > 0 ? die.faces[fi].v : '·')).join(', ');
+    lines.push(`<div class="dt-row"><span class="dt-ic dt-ic--lead">${esc(li.glyph)}</span><span><b class="kw kw-name">Blei</b> auf ${leadIdx.length === 1 ? 'Fläche' : 'Flächen'} ${esc(String(which))} – ${leadIdx.length === 1 ? 'fällt' : 'fallen je'} zu <b>ca. ${pct(die, leadIdx[0])} %</b></span></div>`);
+  }
   // Material
   if (mat) lines.push(`<div class="dt-row"><span class="dt-ic" style="--mh:${mat.hue}">${esc(mat.glyph)}</span><span><b class="kw kw-name">${esc(mat.name)}</b> <span class="dt-muted">(Material)</span> – ${rich(mat.desc)}</span></div>`);
   // Form + alle Flächen
-  const faces = die.faces.map((f, fi) => faceChip(f, r && !r.hidden && fi === r.faceIndex)).join('');
+  const faces = die.faces.map((f, fi) => faceChip(f, r && !r.hidden && fi === r.faceIndex, die, fi)).join('');
   lines.push(`<div class="dt-row dt-form"><span class="dt-w">W${die.sides}</span><span class="dt-faces">${faces}</span></div>`);
 
   // Zustände
@@ -74,8 +87,8 @@ export function dieTip(run, i, hh) {
 
   return {
     title,
-    kind: `Würfel ${i + 1} · W${die.sides}${mat ? ` · ${mat.name}` : ''}`,
-    hue: mi ? mi.hue : mat ? mat.hue : 40,
+    kind: `Würfel ${i + 1} · W${die.sides}${mat ? ` · ${mat.name}` : ''}${leadIdx.length ? ' · Blei' : ''}`,
+    hue: mi ? mi.hue : r && !r.hidden && face && G.isLead(face) ? li.hue : mat ? mat.hue : 40,
     body: lines.join(''),
     foot,
   };

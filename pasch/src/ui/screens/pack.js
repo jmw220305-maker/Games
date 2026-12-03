@@ -74,14 +74,14 @@ export function createPack(app) {
       const d = createDie(o.die, { value: bf.v, faceIndex: bf.i });
       dieHolder.appendChild(d.el);
       face.appendChild(dieHolder);
-      face.appendChild(h('div.card-name.sn', `W${o.die.sides}${o.die.material ? ` · ${G.MATERIAL_INFO[o.die.material].name}` : ''}`));
+      face.appendChild(h('div.card-name.sn', `W${o.die.sides}${o.die.material ? ` · ${G.MATERIAL_INFO[o.die.material].name}` : ''}${o.die.faces.some(G.isLead) ? ' · Blei' : ''}`));
       face.appendChild(h('div.card-qm', '?'));
       box.appendChild(face);
       box.classList.add('card--down');
       attachTooltip(box, () => {
         if (box.classList.contains('card--down')) return null;
         const net = dieNet(o.die, { size: 26 }).el;
-        return { title: 'Besonderer Würfel', kind: dieSummary(o.die), hue: 40, body: `<div class="tt-net">${net.outerHTML}</div>${o.die.faces.filter((f) => f.mark).map((f) => `<div>${G.MARK_INFO[f.mark].name}: ${rich(G.MARK_INFO[f.mark].desc)}</div>`).join('')}${o.die.material ? `<div>${G.MATERIAL_INFO[o.die.material].name}: ${rich(G.MATERIAL_INFO[o.die.material].desc)}</div>` : ''}` };
+        return { title: 'Besonderer Würfel', kind: dieSummary(o.die), hue: 40, body: `<div class="tt-net">${net.outerHTML}</div>${o.die.faces.filter((f) => f.mark).map((f) => `<div>${G.MARK_INFO[f.mark].name}: ${rich(G.MARK_INFO[f.mark].desc)}</div>`).join('')}${o.die.faces.some(G.isLead) ? `<div>Blei auf ${o.die.faces.filter(G.isLead).map((f) => f.v).join(', ')}: fällt zu ca. ${Math.round(G.faceChance(o.die, o.die.faces.findIndex(G.isLead)) * 100)} %</div>` : ''}${o.die.material ? `<div>${G.MATERIAL_INFO[o.die.material].name}: ${rich(G.MATERIAL_INFO[o.die.material].desc)}</div>` : ''}` };
       });
       api = { el: box, m: { sub: 'Würfel' }, setDown: (b) => box.classList.toggle('card--down', b), destroy: () => { d.destroy(); box.remove(); }, die: d };
     } else {
@@ -283,7 +283,7 @@ export function createPack(app) {
 function bestFace(die) {
   let best = { i: 0, v: die.faces[0].v, s: -1 };
   die.faces.forEach((f, i) => {
-    const s = (f.mark ? 10 : 0) + f.v;
+    const s = (f.mark ? 10 : 0) + (f.weight > 1 ? 5 : 0) + f.v;
     if (s > best.s) best = { i, v: f.v, s };
   });
   return best;

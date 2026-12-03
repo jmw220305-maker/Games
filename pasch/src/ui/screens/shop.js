@@ -8,6 +8,7 @@ import { popIn, juice, nope, time, ease, setLayer, particles, background } from 
 import { audio } from '../../audio/audio.js';
 import { T, money } from '../text.js';
 import { hint } from '../overlay.js';
+import { openWorkshop } from '../components/workshop.js';
 
 export function createShop(app) {
   const offersRow = h('div.shop-row.shop-offers');
@@ -15,10 +16,11 @@ export function createShop(app) {
   const voucherRow = h('div.shop-row.shop-voucher');
   const bReroll = button(T.shopReroll, { kind: 'go', size: 'm', onClick: () => reroll(), onDenied: (r) => r && app.toast(r) });
   const bNext = button(T.nextRound, { kind: 'hot', size: 'l', onClick: () => next() });
+  const bWorkshop = button('Werkstatt', { kind: 'gold', size: 'm', cls: 'btn--workshop', sub: 'jede Fläche', onClick: () => workshop() });
   const el = h('section.sub.sub-shop',
     h('div.shop-top',
       h('div.shop-sign', h('div.shop-sign-title', 'Nachtmarkt'), h('div.shop-sign-sub', 'Kaufen · Verkaufen · Beutel öffnen')),
-      h('div.shop-ctl', bNext, bReroll)),
+      h('div.shop-ctl', bNext, bReroll, bWorkshop)),
     h('div.shop-shelf.shop-shelf--offers', h('div.shelf-cap', 'Angebote'), offersRow),
     h('div.shop-lower',
       h('div.shop-shelf.shop-shelf--packs', h('div.shelf-cap', 'Beutel'), packsRow),
@@ -157,6 +159,16 @@ export function createShop(app) {
     app.afterAction(r.events.filter((e) => e.type !== 'shopReroll'), { keepMoney: true });
   }
 
+  async function workshop() {
+    if (busy || !app.run.shop) return;
+    busy = true;
+    juice(bWorkshop, 0.2);
+    await openWorkshop(app);
+    busy = false;
+    app.rv.hud.setMoney(app.run.money);
+    updateButtons();
+  }
+
   async function next() {
     if (busy) return;
     const run = app.run;
@@ -179,13 +191,15 @@ export function createShop(app) {
       busy = false;
       app.mood('shop');
       render(true);
-      app.tutorial('shop', () => time.wait(700).then(() => hint(offersRow, '<b>Talismane</b> wirken bei jeder Wertung von links nach rechts. Ziehe sie, um die Reihenfolge zu ändern. Tippe eine Karte an, um sie zu verkaufen.', { side: 'below' })));
+      app.tutorial('shop', () => time.wait(700).then(() => hint(offersRow, '<b>Talismane</b> wirken bei jeder Wertung von links nach rechts. Ziehe sie, um die Reihenfolge zu ändern. Tippe eine Karte an, um sie zu verkaufen.', { side: 'below' }))
+        .then(() => app.rv.stageName === 'shop' && hint(bWorkshop, 'In der <b>Werkstatt</b> baust du jede Seite deiner Würfel einzeln um: Augenzahl, Prägung oder <b>Blei</b> (die Fläche fällt öfter). Jede Aktion macht die nächste in diesem Laden $1 teurer.', { side: 'below' })));
     },
     leave() {},
     refresh() { render(false); },
     onKey(e) {
       if (e.key === 'Enter') { if (!e.repeat) next(); return true; }
       if (e.key === 'r' || e.key === 'R') { reroll(); return true; }
+      if (e.key === 'w' || e.key === 'W') { workshop(); return true; }
       return false;
     },
   };

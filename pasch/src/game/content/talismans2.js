@@ -105,8 +105,8 @@ export function makeExtraTalismans(TALISMANS) {
     },
     {
       id: 'leadfoot', name: 'Bleifuß', rarity: 'common', price: 4, glyph: '⊥', hue: 220,
-      desc: 'Gewertete Blei-Würfel geben +40 Punkte und +2 Multi.',
-      onDie: (ctx, d) => (d.material === 'lead' ? [chips(40), mult(2)] : null),
+      desc: 'Jede gewertete Bleifläche gibt +40 Punkte und +2 Multi.',
+      onDie: (ctx, d) => (d.face && d.face.weight > 1 ? [chips(40), mult(2)] : null),
     },
     {
       id: 'tetra', name: 'Tetraeder', rarity: 'common', price: 4, glyph: '▲', hue: 15,

@@ -4,10 +4,10 @@ import { hashSeed, makeStream, pick, shuffle, int } from '../core/rng.js';
 import { deepClone } from '../core/util.js';
 import {
   RUN_VERSION, START_MONEY, BASE_THROWS, BASE_REROLLS, BASE_INTEREST_CAP, LIMITS, ANTES_TO_WIN, BLIND_KINDS,
-  BLIND_NAMES, SHOP_REROLL_BASE, MAX_DICE_ABSOLUTE,
+  BLIND_NAMES, SHOP_REROLL_BASE, MAX_DICE_ABSOLUTE, MARKS, MARK_INFO, WORKSHOP_PRICES, WORKSHOP_STEP, LEAD_INFO,
 } from './constants.js';
 import { HANDS, HAND_ORDER, handBase } from './hands.js';
-import { makeDie, rollFaceIndex, countedDice } from './dice.js';
+import { makeDie, rollFaceIndex, countedDice, migrateDie, isLead, leadError, setLead, faceChance } from './dice.js';
 import { TALISMANS, describeTalisman, sellValue } from './content/talismans.js';
 import { CONSUMABLES, describeConsumable, consumableSellValue, flipRolled } from './content/consumables.js';
 import { WARDENS, wardenPool } from './content/wardens.js';
@@ -923,10 +923,96 @@ export function loadRun(data) {
   try {
     const run = typeof data === 'string' ? JSON.parse(data) : deepClone(data);
     if (!run || run.version !== RUN_VERSION || !run.rng || !Array.isArray(run.dice)) return null;
+    migrateRun(run);
     return run;
   } catch (e) {
     return null;
   }
+}
+
+/** Altstände angleichen (idempotent): Material 'lead' → Bleifläche auf der höchsten Fläche (Schale und offene
+ *  Würfelbeutel), fehlender Werkstatt-Zähler im Laden. */
+export function migrateRun(run) {
+  for (const d of run.dice) migrateDie(d);
+  if (run.pack && Array.isArray(run.pack.choices)) for (const o of run.pack.choices) if (o && o.die) migrateDie(o.die);
+  if (run.shop && !Number.isInteger(run.shop.workshopUses)) run.shop.workshopUses = 0;
+  if (run.round && run.round.rolled) syncRolledToDice(run);
+  return run;
+}
+
+// ---------------------------------------------------------------- Würfelwerkstatt (Laden)
+
+/** Aktueller Preis einer Werkstatt-Aktion mit Grundpreis `base` (inkl. Aufschlag je bisheriger Aktion, Feilscher). */
+export function workshopPrice(run, base) {
+  const uses = run.shop ? run.shop.workshopUses || 0 : 0;
+  return priceFor(run, base + uses * WORKSHOP_STEP, { kind: 'workshop', sale: false, noSale: true });
+}
+
+function workshopTarget(run, dieIdx, faceIdx) {
+  if (run.phase !== 'shop' || !run.shop) return { error: 'Die Werkstatt gibt es nur im Laden' };
+  const die = run.dice[dieIdx];
+  if (!Number.isInteger(dieIdx) || !die) return { error: 'Würfel wählen' };
+  if (!Number.isInteger(faceIdx) || !die.faces[faceIdx]) return { error: 'Fläche wählen' };
+  return { die, face: die.faces[faceIdx] };
+}
+
+/**
+ * Alle Werkstatt-Aktionen für GENAU diese Fläche → [{id, label, price, enabled, reason, kind, mark?, values?}].
+ * id: 'value' (mit values = erlaubte Augenzahlen) | 'mark:<id>' | 'lead' | 'unmark' | 'unlead'.
+ * Ohne gültige Fläche/Laden: [].
+ */
+export function workshopActions(run, dieIdx, faceIdx) {
+  const t = workshopTarget(run, dieIdx, faceIdx);
+  if (t.error) return [];
+  const { die, face } = t;
+  const out = [];
+  const add = (a) => {
+    const price = workshopPrice(run, a.base);
+    let reason = a.reason || null;
+    if (!reason && run.money < price) reason = 'Nicht genug Geld';
+    out.push({ id: a.id, kind: a.kind, label: a.label, price, enabled: !reason, reason, ...(a.extra || {}) });
+  };
+  const values = [];
+  for (let v = 1; v <= die.sides; v++) if (v !== face.v) values.push(v);
+  add({ id: 'value', kind: 'value', label: 'Augenzahl setzen', base: WORKSHOP_PRICES.value, extra: { values },
+    reason: values.length ? null : 'Keine andere Augenzahl möglich' });
+  for (const m of MARKS) {
+    add({ id: `mark:${m}`, kind: 'mark', label: face.mark && face.mark !== m ? `${MARK_INFO[m].name} (ersetzt ${MARK_INFO[face.mark].name})` : MARK_INFO[m].name,
+      base: WORKSHOP_PRICES.mark[m], extra: { mark: m }, reason: face.mark === m ? `Schon ${MARK_INFO[m].name}` : null });
+  }
+  add({ id: 'lead', kind: 'lead', label: `${LEAD_INFO.name} (Gewicht ×3)`, base: WORKSHOP_PRICES.lead, reason: leadError(die, faceIdx) });
+  if (face.mark) add({ id: 'unmark', kind: 'remove', label: `${MARK_INFO[face.mark].name} entfernen`, base: WORKSHOP_PRICES.remove });
+  if (isLead(face)) add({ id: 'unlead', kind: 'remove', label: 'Blei entfernen', base: WORKSHOP_PRICES.remove });
+  return out;
+}
+
+/**
+ * Werkstatt-Aktion auf eine Fläche: workshop(run, {die, face, action, value?}) → {ok, events, price} | {ok:false, reason}.
+ * Jede erfolgreiche Aktion verteuert alle weiteren Werkstatt-Aktionen in diesem Laden um WORKSHOP_STEP.
+ */
+export function workshop(run, o = {}) {
+  const t = workshopTarget(run, o.die, o.face);
+  if (t.error) return fail(t.error);
+  const { die, face } = t;
+  const a = workshopActions(run, o.die, o.face).find((x) => x.id === o.action);
+  if (!a) return fail('Diese Aktion gibt es hier nicht');
+  if (a.kind === 'value' && !a.values.includes(o.value)) {
+    if (!Number.isInteger(o.value) || o.value < 1 || o.value > die.sides) return fail(`Wert muss zwischen 1 und ${die.sides} liegen`);
+    return fail('Die Fläche zeigt diesen Wert schon');
+  }
+  if (!a.enabled) return fail(a.reason);
+  const before = { v: face.v, mark: face.mark, weight: face.weight || 1 };
+  if (a.kind === 'value') face.v = o.value;
+  else if (a.kind === 'mark') face.mark = a.mark;
+  else if (a.id === 'lead') setLead(die, o.face, true);
+  else if (a.id === 'unmark') face.mark = null;
+  else if (a.id === 'unlead') setLead(die, o.face, false);
+  run.money -= a.price;
+  run.shop.workshopUses = (run.shop.workshopUses || 0) + 1;
+  run.stats.workshopUses = (run.stats.workshopUses || 0) + 1;
+  syncRolledToDice(run);
+  const ev = { type: 'faceChange', dieId: die.id, faceIndex: o.face, v: face.v, mark: face.mark, weight: face.weight || 1, chance: faceChance(die, o.face), before, source: 'workshop' };
+  return ok([{ type: 'money', amount: -a.price, reason: 'Werkstatt' }, ev], { price: a.price });
 }
 
 export function isOver(run) {

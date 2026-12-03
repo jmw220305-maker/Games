@@ -8,38 +8,29 @@ import { openModal } from '../overlay.js';
 import { attachTooltip } from '../tooltip.js';
 import { button } from './button.js';
 import { rich } from '../text.js';
+import { faceHTML } from './die.js';
 
-const P = { l: 26, c: 50, r: 74 };
-const PIPS = {
-  1: [['c', 'c']], 2: [['l', 'l'], ['r', 'r']], 3: [['l', 'l'], ['c', 'c'], ['r', 'r']],
-  4: [['l', 'l'], ['r', 'l'], ['l', 'r'], ['r', 'r']], 5: [['l', 'l'], ['r', 'l'], ['c', 'c'], ['l', 'r'], ['r', 'r']],
-  6: [['l', 'l'], ['l', 'c'], ['l', 'r'], ['r', 'l'], ['r', 'c'], ['r', 'r']],
-};
-
-/** Flache Würfelfläche (nutzt die Würfel-Styles). */
+/** Flache Würfelfläche (nutzt die Würfel-Styles und dieselbe Flächen-Darstellung wie der 3D-Würfel). */
 export function faceTile(face, die, { size = 46, hidden = false, value } = {}) {
-  const v = value != null ? value : face ? face.v : 0;
-  const mark = face && face.mark;
-  const sides = die.sides || die.faces.length;
-  let cls = mark ? `mk-${mark}` : '';
-  let inner = '';
-  if (hidden) { cls = 'is-hidden'; inner = '<span class="die-glyph die-q">?</span>'; }
-  else if (mark === 'star') { inner = `<span class="die-glyph die-star">✦</span>${v > 0 ? `<span class="die-corner">${v}</span>` : ''}`; }
-  else if (v <= 0) { cls += ' is-blank'; inner = '<span class="die-scratch"></span>'; }
-  else if (sides !== 6 || v > 6) inner = `<span class="die-glyph die-num">${v}</span>`;
-  else inner = PIPS[v].map(([x, y]) => `<i class="pip" style="left:${P[x]}%;top:${P[y]}%"></i>`).join('');
-  if (!hidden && mark === 'stone') { cls += ' is-stone'; inner = '<span class="die-stone-specks"></span>' + inner; }
-  if (!hidden && mark === 'clover') inner += '<span class="die-corner die-clover">♣</span>';
+  const f = face ? { ...face, v: value != null ? value : face.v } : { v: value != null ? value : 0, mark: null };
+  const { cls, html } = faceHTML(f, die.sides || die.faces.length, hidden);
   const el = h(`div.die.nf${die.material ? `.die--m-${die.material}` : ''}`, { vars: { 'die-size': `${size}px` } });
-  el.innerHTML = `<div class="die-face ${cls}"><div class="die-face-in">${inner}</div></div>`;
+  el.innerHTML = `<div class="die-face ${cls}"><div class="die-face-in">${html}</div></div>`;
   return el;
 }
 
-function faceInfo(face, die) {
+/** „fällt zu ~X %“ (gerundet) für Fläche fi. */
+export function chanceText(die, fi) {
+  return `ca. ${Math.round(G.faceChance(die, fi) * 100)} %`;
+}
+
+export function faceInfo(face, die, fi) {
   const parts = [];
   if (face.mark) { const m = G.MARK_INFO[face.mark]; parts.push(`<b class="kw kw-name">${m.name}</b>: ${rich(m.desc)}`); }
+  if (G.isLead(face)) parts.push(`<b class="kw kw-name">${G.LEAD_INFO.name}</b>: ${rich(G.LEAD_INFO.desc)} – fällt zu <b>${chanceText(die, fi)}</b>.`);
   if (die.material) { const m = G.MATERIAL_INFO[die.material]; parts.push(`<b class="kw kw-name">${m.name}</b> (Material): ${rich(m.desc)}`); }
   if (!parts.length) parts.push(face.v > 0 ? 'Normale Fläche.' : 'Leere Fläche: keine Augen.');
+  if (!G.isLead(face) && G.leadCount(die)) parts.push(`<span class="dt-muted">Fällt zu ${chanceText(die, fi)} (Würfel hat Blei).</span>`);
   return parts.join('<br>');
 }
 
@@ -62,7 +53,8 @@ export function dieNet(die, { size = 40, onFace, isSel, label } = {}) {
     const cell = h('div.net-cell', { dataset: { face: String(fi) } }, t);
     cell.style.gridColumn = String(pos[fi][0] + 1);
     cell.style.gridRow = String(pos[fi][1] + 1);
-    attachTooltip(cell, () => ({ title: f.mark ? G.MARK_INFO[f.mark].name : f.v > 0 ? `Fläche ${f.v}` : 'Leere Fläche', kind: `Würfel ${label || ''} · Fläche ${fi + 1}`, hue: f.mark ? G.MARK_INFO[f.mark].hue : 40, body: faceInfo(f, die) }));
+    if (G.isLead(f)) cell.appendChild(h('span.net-lead', { title: `Blei: fällt zu ${chanceText(die, fi)}` }, `${Math.round(G.faceChance(die, fi) * 100)}%`));
+    attachTooltip(cell, () => ({ title: f.mark ? G.MARK_INFO[f.mark].name : f.v > 0 ? `Fläche ${f.v}` : 'Leere Fläche', kind: `Würfel ${label || ''} · Fläche ${fi + 1}${G.isLead(f) ? ' · Blei' : ''}`, hue: f.mark ? G.MARK_INFO[f.mark].hue : G.isLead(f) ? G.LEAD_INFO.hue : 40, body: faceInfo(f, die, fi) }));
     if (onFace) cell.addEventListener('click', () => onFace(fi, cell));
     if (isSel && isSel(fi)) cell.classList.add('net-cell--sel');
     grid.appendChild(cell);
@@ -71,9 +63,11 @@ export function dieNet(die, { size = 40, onFace, isSel, label } = {}) {
   return { el: grid, faceEls };
 }
 
-function dieTitle(die, i) {
+export function dieTitle(die, i) {
   const parts = [`W${die.sides}`];
   if (die.material) parts.push(G.MATERIAL_INFO[die.material].name);
+  const nl = G.leadCount(die);
+  if (nl) parts.push(`${nl}× Blei`);
   if (die.src) parts.push('Talisman');
   return h('div.insp-die-title', h('span.insp-die-no', String(i + 1)), parts.join(' · '));
 }
@@ -241,7 +235,7 @@ export function openInspector(app, o = {}) {
   }
   modal = openModal({
     title: o.title || 'Deine Würfel',
-    sub: o.sub || (mode === 'view' ? 'Alle Flächen deiner Würfel. Prägungen und Materialien: Zeiger darauf oder lange drücken.' : ''),
+    sub: o.sub || (mode === 'view' ? 'Alle Flächen deiner Würfel. Prägungen, Blei (⊥ = fällt öfter) und Materialien: Zeiger darauf oder lange drücken.' : ''),
     content, cls: 'modal-panel--wide',
     buttons,
     onClose: () => { if (resolveFn) resolveFn(result); },

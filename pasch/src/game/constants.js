@@ -27,7 +27,26 @@ export const TOOL_PRICE = 3;
 export const MYSTIC_PRICE = 4;
 
 export const MARKS = ['gold', 'ruby', 'azure', 'star', 'echo', 'glass', 'stone', 'clover'];
-export const MATERIALS = ['lead', 'bone', 'prism', 'crystal', 'phantom'];
+export const MATERIALS = ['bone', 'prism', 'crystal', 'phantom'];
+
+// Blei ist eine Eigenschaft EINZELNER Flächen (Face.weight). Eine Bleifläche hat Gewicht LEAD_WEIGHT statt 1;
+// höchstens floor(Seiten/2) Bleiflächen je Würfel (W4: 2, W6: 3, W8: 4) → alle Bleiflächen zusammen ≤ 75 %.
+export const LEAD_WEIGHT = 3;
+export const LEAD_INFO = {
+  name: 'Blei', glyph: '⊥', hue: 215,
+  desc: 'fällt 3× so oft wie eine normale Fläche',
+};
+export const maxLeadFaces = (die) => Math.floor((die.sides || die.faces.length) / 2);
+
+// Würfelwerkstatt im Laden: Grundpreise je Aktion auf GENAU eine Fläche; jede Werkstatt-Aktion verteuert alle
+// weiteren in diesem Laden um WORKSHOP_STEP (Reset im nächsten Laden). Feilscher wirkt, Ausverkauf nicht.
+export const WORKSHOP_PRICES = {
+  value: 4,
+  mark: { gold: 5, ruby: 6, azure: 5, echo: 6, glass: 6, stone: 5, clover: 5, star: 9 },
+  lead: 4,
+  remove: 1,
+};
+export const WORKSHOP_STEP = 1;
 
 export const MARK_INFO = {
   gold: { name: 'Gold', desc: '+$1 beim Werten', glyph: '$', hue: 48 },
@@ -41,7 +60,6 @@ export const MARK_INFO = {
 };
 
 export const MATERIAL_INFO = {
-  lead: { name: 'Blei', desc: 'höchste Fläche fällt doppelt so oft', glyph: '⊥', hue: 220 },
   bone: { name: 'Knochen', desc: 'beim Werten +2× Augen als Punkte', glyph: '⟟', hue: 40 },
   prism: { name: 'Prisma', desc: 'beim Werten +10 Multi', glyph: '△', hue: 300 },
   crystal: { name: 'Kristall', desc: 'beim Werten ×1,5 Multi', glyph: '✧', hue: 260 },

@@ -414,7 +414,9 @@ export function computeScore(run, entry) {
     if (chance(run.rng.chance, Math.min(1, MARK_RNG.glassShatter * glassMul))) {
       ctx.shattered++;
       const die = run.dice[g.i];
+      const old = die.faces[g.faceIndex];
       die.faces[g.faceIndex] = { v: 0, mark: null };
+      if (old && old.weight > 1) die.faces[g.faceIndex].weight = old.weight; // Blei bleibt (Gewicht ist kein Aufdruck)
       push('shatter', {}, { kind: 'face', index: g.i }, g.i);
       events.push({ type: 'faceShatter', dieId: g.dieId, faceIndex: g.faceIndex });
       run.stats.glassShattered = (run.stats.glassShattered || 0) + 1;

@@ -240,6 +240,7 @@ async function shopVisit(page, { shots, tool } = {}) {
     if (left) errors.push(`tool ${tool} was not used`);
     else log('tool used:', tool);
   }
+  await workshopVisit(page, shots);
   if (shots) {
     // Verkaufen-Menü eines Talismans
     const t = page.locator('.belt-talismans .card').first();
@@ -248,6 +249,45 @@ async function shopVisit(page, { shots, tool } = {}) {
   await stageIs(page, 'shop');
   await clickText(page, '.sub-shop', /Nächste Partie/);
   await stageIs(page, 'blinds');
+}
+
+/** Würfelwerkstatt: Würfel 2, Fläche 3 → Blei (bzw. Augenzahl), Vorschau, Kaufen; prüft Geld, Fläche, Preissteigerung. */
+async function workshopVisit(page, shots) {
+  await stageIs(page, 'shop');
+  await page.evaluate(() => { const a = window.__pasch.app; a.run.money = Math.max(a.run.money, 20); a.rv.refresh(); });
+  await page.locator('.sub-shop .btn--workshop').click();
+  await page.locator('.modal .ws').waitFor({ timeout: 5000 });
+  const di = 1, fi = 2;
+  await page.locator('.modal .ws-die').nth(di).click();
+  await page.locator('.modal .ws-net .net-cell').nth(fi).click();
+  const before = await page.evaluate(([d, f]) => { const r = window.__pasch.app.run; return { money: r.money, face: { ...r.dice[d].faces[f] }, uses: r.shop.workshopUses, leads: r.dice[d].faces.filter((x) => x.weight > 1).length }; }, [di, fi]);
+  const useLead = !(before.face.weight > 1) && before.leads < 3;
+  if (useLead) await page.locator('.modal .ws-act--lead').click();
+  else await page.locator('.modal .ws-val:not(.ws-val--cur)').last().click();
+  await page.locator('.modal .ws-pv--after').waitFor({ timeout: 3000 });
+  if (shots) await shot(page, 'workshop');
+  // Preis aus dem Knopf lesen und kaufen
+  await page.locator('.modal .ws-bar .btn--gold').click();
+  await page.waitForTimeout(500);
+  const after = await page.evaluate(([d, f]) => { const r = window.__pasch.app.run; return { money: r.money, face: { ...r.dice[d].faces[f] }, uses: r.shop.workshopUses, others: r.dice.map((x, k) => x.faces.filter((y, j) => y.weight > 1 && !(k === d && j === f)).length) }; }, [di, fi]);
+  if (after.uses !== before.uses + 1) errors.push(`workshop: action not applied (${JSON.stringify(before)} → ${JSON.stringify(after)})`);
+  if (after.money >= before.money) errors.push('workshop: money did not decrease');
+  if (useLead && after.face.weight !== 3) errors.push('workshop: lead not applied to chosen face');
+  if (!useLead && after.face.v === before.face.v) errors.push('workshop: value not changed');
+  const leadCells = await page.locator('.modal .ws-net .net-cell .die-face.is-lead').count();
+  const expLead = await page.evaluate((d) => window.__pasch.app.run.dice[d].faces.filter((x) => x.weight > 1).length, di);
+  if (leadCells !== expLead) errors.push(`workshop: ${leadCells} lead faces drawn, expected ${expLead}`);
+  // nicht leistbar → bleibt unverändert
+  await page.evaluate(() => { const a = window.__pasch.app; a.run.money = 0; });
+  await page.locator('.modal .ws-act--mark').first().click();
+  await page.locator('.modal .ws-bar .btn--gold').click();
+  await page.waitForTimeout(250);
+  const poor = await page.evaluate(() => window.__pasch.app.run.shop.workshopUses);
+  if (poor !== after.uses) errors.push('workshop: bought without money');
+  await page.evaluate((m) => { window.__pasch.app.run.money = m; }, after.money);
+  await page.locator('.modal .modal-buttons .btn', { hasText: 'Fertig' }).click();
+  await page.waitForTimeout(300);
+  log('workshop used:', useLead ? 'lead' : 'value', before.money, '→', after.money);
 }
 
 async function pickInPack(page) {
@@ -286,7 +326,7 @@ async function mainRun(browser, portrait) {
   await shot(page, 'title');
   await clickText(page, '.title-menu', /Neues Spiel/);
   await page.locator('.modal .newrun').waitFor();
-  await page.locator('.seed-input').fill(portrait === 'land' ? 'QUER' : portrait ? 'HANDY' : 'ABC');
+  await page.locator('.seed-input').fill(portrait === 'land' ? 'QUER' : portrait ? 'HOCH' : 'ABC');
   await shot(page, 'newrun');
   await page.locator('.modal .modal-buttons .btn--hot').click();
   await stageIs(page, 'blinds');
