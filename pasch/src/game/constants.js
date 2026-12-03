@@ -36,7 +36,7 @@ export const MARK_INFO = {
   star: { name: 'Stern', desc: 'zählt als beliebige Augenzahl', glyph: '✦', hue: 280 },
   echo: { name: 'Echo', desc: 'Würfel wird 1× wiederholt', glyph: '↻', hue: 170 },
   glass: { name: 'Glas', desc: '×2 Multi; 1 zu 4: Fläche zerspringt', glyph: '◈', hue: 190 },
-  stone: { name: 'Stein', desc: '+50 Punkte, keine Augenzahl, wertet immer', glyph: '■', hue: 30 },
+  stone: { name: 'Stein', desc: 'behält ihre Augenzahl; +50 Punkte, wenn sie Teil des Musters ist', glyph: '■', hue: 30 },
   clover: { name: 'Klee', desc: '1 zu 5: +20 Multi; 1 zu 15: +$20', glyph: '♣', hue: 120 },
 };
 

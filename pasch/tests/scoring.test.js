@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as G from '../src/game/index.js';
-import { roundRun, setRolled, stepsOf, giveTalisman } from './helpers.js';
+import { roundRun, setRolled, stepsOf, giveTalisman, scoreAll, holdOnly } from './helpers.js';
 
 const P = G.HANDS.pair;
 
@@ -82,11 +82,16 @@ test('Wiederholung: retrigger-Schritt vor der Wiederholung (Echo-Prägung und Ta
   assert.equal(rts[0].source.kind, 'talisman');
 });
 
-test('Stein wertet immer mit, Glas ×2 und zerspringt manchmal, Kristall rundet erst am Ende', () => {
+test('Stein wertet nur im Muster (behält Augen), Glas ×2 und zerspringt manchmal, Kristall rundet erst am Ende', () => {
   const run = roundRun({ values: [5, 5, 1, 2, 3], marks: [undefined, undefined, undefined, undefined, 'stone'] });
   const res = G.scoreThrow(run, 'pair');
-  assert.deepEqual(res.result.dice, [0, 1, 4]);
-  assert.equal(res.result.total, (P.chips + 10 + 50) * P.mult);
+  assert.deepEqual(res.result.dice, [0, 1], 'Stein außerhalb des Musters wertet nicht');
+  assert.equal(res.result.total, (P.chips + 10) * P.mult);
+  const st = roundRun({ values: [5, 5, 1, 2, 3], marks: ['stone'] });
+  assert.equal(G.heldHand(st).handId, 'pair', 'Stein-Fläche behält ihre Augenzahl und bildet Hände');
+  const r2 = G.scoreThrow(st, 'pair');
+  assert.deepEqual(r2.result.dice, [0, 1]);
+  assert.equal(r2.result.total, (P.chips + 10 + 50) * P.mult);
 
   let shattered = 0;
   for (let k = 0; k < 40; k++) {
@@ -159,10 +164,76 @@ test('Niederlage, wenn die Würfe ausgehen', () => {
   const run = roundRun({ target: 1e9 });
   for (let k = 0; k < run.base.throws; k++) {
     if (!run.round.rolled) G.beginThrow(run);
-    const res = G.scoreThrow(run);
+    const res = scoreAll(run);
     assert.ok(res.ok);
   }
   assert.equal(run.phase, 'lost');
   assert.equal(run.stats.lostTo.blind, 'small');
   assert.equal(G.beginThrow(run).ok, false);
+});
+
+test('Hand aus gehaltenen Würfeln: nur Muster-Würfel werten', () => {
+  // Paar mit 3 gehaltenen Würfeln wertet nur 2
+  const run = roundRun({ values: [6, 6, 3, 2, 1], held: [0, 1, 2] });
+  const hh = G.heldHand(run);
+  assert.equal(hh.handId, 'pair');
+  assert.deepEqual(hh.dice, [0, 1]);
+  assert.deepEqual(hh.heldNotScoring, [2]);
+  assert.ok(hh.allowed);
+  const res = G.scoreThrow(run);
+  assert.deepEqual(res.result.dice, [0, 1]);
+  assert.equal(res.result.total, (P.chips + 12) * P.mult);
+  assert.equal(res.result.steps.filter((s) => s.dieIndex === 2).length, 0, 'der dritte Würfel wertet nicht');
+
+  // Full House liegt, aber nur das Paar ist gehalten → Paar
+  const fh = roundRun({ values: [4, 4, 4, 2, 2], held: [3, 4] });
+  assert.equal(G.throwHands(fh)[0].handId, 'fullhouse');
+  assert.equal(G.heldHand(fh).handId, 'pair');
+  assert.deepEqual(G.heldHand(fh).dice, [3, 4]);
+  assert.deepEqual(G.availableHands(fh).map((h) => h.handId), ['pair', 'scatter']);
+  holdOnly(fh, [0, 1, 2, 3, 4]);
+  assert.equal(G.heldHand(fh).handId, 'fullhouse');
+  assert.deepEqual(G.heldHand(fh).heldNotScoring, []);
+
+  // kein gehaltener Würfel → nicht wertbar
+  const none = roundRun({ values: [6, 6, 6, 2, 1], held: [] });
+  assert.equal(G.heldHand(none), null);
+  assert.equal(G.previewHand(none), null);
+  assert.deepEqual(G.availableHands(none), []);
+  assert.equal(G.mustFizzle(none), false);
+  const no = G.scoreThrow(none);
+  assert.equal(no.ok, false);
+  assert.match(no.reason, /Halte Würfel/);
+  assert.ok(none.round.rolled, 'nichts verbraucht');
+
+  // Streuung: genau ein Würfel – bei mehreren gehaltenen ohne Muster der höchste
+  const sc = roundRun({ values: [1, 3, 5, 2, 6], held: [0, 2, 3] });
+  const hs = G.heldHand(sc);
+  assert.equal(hs.handId, 'scatter');
+  assert.deepEqual(hs.dice, [2]);
+  assert.deepEqual(hs.heldNotScoring, [0, 3]);
+  const out = G.scoreThrow(sc);
+  assert.deepEqual(out.result.dice, [2]);
+  assert.equal(out.result.total, (G.HANDS.scatter.chips + 5) * G.HANDS.scatter.mult);
+
+  // Zwei Paare = 4 Würfel, auch wenn alle 5 gehalten sind
+  const tp = roundRun({ values: [2, 5, 2, 5, 6] });
+  const ht = G.heldHand(tp);
+  assert.equal(ht.handId, 'twopair');
+  assert.deepEqual(ht.dice, [0, 1, 2, 3]);
+  assert.deepEqual(ht.heldNotScoring, [4]);
+
+  // gehaltene Würfel ohne Augen (leere Fläche) bilden keine Hand
+  const blank = roundRun({ values: [0, 3, 4, 5, 6], held: [0] });
+  const hb = G.heldHand(blank);
+  assert.equal(hb.handId, null);
+  assert.equal(hb.allowed, false);
+  assert.equal(G.scoreThrow(blank).ok, false);
+});
+
+test('Speichern/Laden behält gehaltene Würfel und die Hand', () => {
+  const run = roundRun({ values: [3, 3, 3, 1, 2], held: [0, 1, 2] });
+  const back = G.loadRun(G.serializeRun(run));
+  assert.deepEqual(back.round.rolled.map((r) => r.held), [true, true, true, false, false]);
+  assert.equal(G.heldHand(back).handId, 'triple');
 });

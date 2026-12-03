@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as G from '../src/game/index.js';
-import { roundRun } from './helpers.js';
+import { roundRun, scoreAll } from './helpers.js';
 
 const M = G.meta;
 
@@ -47,7 +47,7 @@ test('Laufende verbucht Statistik einmal, Sieg schaltet Stufe und Becher frei', 
     const run = roundRun({ seed: `m${k}`, target: 1e9 });
     while (run.phase === 'round') {
       if (!run.round.rolled) G.beginThrow(run);
-      G.scoreThrow(run);
+      scoreAll(run);
     }
     M.finishRun(p, run);
     M.finishRun(p, run);

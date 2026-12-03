@@ -1,9 +1,11 @@
-// Spiel-Bildschirm (Phase 'round'): Schale, Handwahl, Wurf beginnen / Nachwürfeln / Werten.
+// Spiel-Bildschirm (Phase 'round'): Schale, Halten bildet die Hand (Live-Anzeige + Muster-Markierung),
+// Wurf beginnen / Nachwürfeln / Werten, Würfel-Tooltips.
 import { h } from '../dom.js';
 import * as G from '../../game/index.js';
 import { createTray } from '../components/tray.js';
 import { button } from '../components/button.js';
-import { attachTooltip } from '../tooltip.js';
+import { attachTooltip, refreshTooltip, hideTooltip } from '../tooltip.js';
+import { dieTip } from '../components/dietip.js';
 import { juice, nope, time, banner, popup, background, shake, popIn, particles, flash, bigHit } from '../../fx/index.js';
 import { audio } from '../../audio/audio.js';
 import { playScore } from '../scoreplayer.js';
@@ -12,25 +14,42 @@ import { hint, closeHint } from '../overlay.js';
 
 export function createPlay(app) {
   const trayWrap = h('div.play-tray');
-  const handsRow = h('div.hands-row');
-  const handInfo = h('div.hands-info');
+  // Muster-Leiste unter der Schale: Klammer unter den Muster-Würfeln + Handname, sonst Hinweistext
+  const patBracket = h('div.pat-bracket');
+  const patLabel = h('div.pat-label');
+  const patInfo = h('div.pat-info');
+  const patBar = h('div.pat-bar', patBracket, patLabel, patInfo);
   const bBegin = button(T.beginThrow, { kind: 'go', size: 'l', key: 'Leertaste', onClick: () => beginThrow() });
   const bReroll = button(T.reroll, { kind: 'blue', size: 'l', key: 'Leertaste', onClick: () => reroll(), onDenied: (r) => r && app.toast(r) });
   const bScore = button(T.score, { kind: 'hot', size: 'l', key: 'Enter', onClick: () => score(), onDenied: (r) => r && app.toast(r) });
   const buttons = h('div.play-buttons', bBegin, bReroll, bScore);
   const note = h('div.play-note');
-  const el = h('section.sub.sub-play', note, trayWrap, h('div.hands', handsRow, handInfo), buttons);
+  const el = h('section.sub.sub-play', note, trayWrap, patBar, buttons);
 
   const tray = createTray(trayWrap, { maxSize: 96, minSize: 34 });
   tray.onLand = (i, imp) => { audio.play('dice_clack', { gain: Math.min(2, imp || 0.6), pan: panOf(i) }); };
   tray.onBounce = (i, imp) => { audio.play('dice_clack', { gain: Math.min(1.2, (imp || 0.4) * 0.6), pan: panOf(i) }); };
   tray.onLaunch = () => { audio.play('dice_rattle'); };
   tray.onDieClick((i) => toggleHold(i));
+  const tipped = new WeakSet();
+  /** Tooltips an (neu erzeugte) Würfel hängen: Hover (Maus) bzw. Langdruck 350 ms (Touch; kurzes Tippen hält). */
+  function wireTips() {
+    for (let i = 0; i < tray.count; i++) {
+      const d = tray.die(i);
+      if (!d || tipped.has(d.el)) continue;
+      tipped.add(d.el);
+      attachTooltip(d.el, () => {
+        const idx = Number(d.el.dataset.index);
+        if (busy || app.busy || d.rolling || !app.run || app.run.phase !== 'round' || el.classList.contains('play--scoring')) return null;
+        return dieTip(app.run, idx, cur);
+      }, { keepOnPress: true, delay: 280 });
+    }
+  }
+  new ResizeObserver(() => placePattern()).observe(trayWrap);
 
   function panOf(i) { return tray.count > 1 ? (i / (tray.count - 1) - 0.5) * 0.6 : 0; }
 
-  let hands = [];
-  let selected = null;
+  let cur = null; // G.heldHand(run) – Hand der gehaltenen Würfel
   let busy = false;
   let entered = false;
 
@@ -46,12 +65,15 @@ export function createPlay(app) {
     bScore.style.display = rolled ? '' : 'none';
     if (!r) return;
     bBegin.setDisabled(busy || r.throwsLeft <= 0, 'Keine Würfe mehr');
-    const allHeld = rolled && r.rolled.every((x) => x.held);
+    const allHeld = rolled && r.rolled.every((x) => x.held && !x.shackled);
     bReroll.setLabel(T.reroll, `(${r.rerollsLeft})`);
     bReroll.setDisabled(busy || r.rerollsLeft <= 0 || allHeld, r.rerollsLeft <= 0 ? 'Keine Nachwürfe mehr' : allHeld ? 'Alle Würfel sind gehalten' : 'Gerade nicht');
     const fz = rolled && G.mustFizzle(app.run);
+    const hh = rolled ? G.heldHand(app.run) : null;
+    const can = fz || !!(hh && hh.handId && hh.allowed);
     bScore.setLabel(fz ? T.fizzle : T.score, null);
-    bScore.setDisabled(busy, 'Gerade nicht');
+    bScore.setDisabled(busy || !can, busy ? 'Gerade nicht' : !hh ? HOLD_HINT : hh.reason || HOLD_HINT);
+    bScore.classList.toggle('btn--ready', !busy && can);
     el.classList.toggle('play--idle', !rolled);
     el.classList.toggle('play--last', isLastThrow());
     tray.setInteractive(rolled && !busy);
@@ -63,84 +85,101 @@ export function createPlay(app) {
     return !!(r && app.run.phase === 'round' && r.throwsLeft === 1 && r.score < r.target);
   }
 
-  function refreshHands(resetSel) {
+  const HOLD_HINT = 'Halte Würfel, um eine Hand zu bilden';
+
+  /**
+   * Hand der gehaltenen Würfel neu bestimmen und anzeigen: Scorebox (Name, Stufe, Basis Punkte × Multi),
+   * Muster-Markierung auf den Würfeln und Klammer + Handname unter der Schale. quiet: ohne Sound/juice.
+   */
+  function refreshHand(quiet) {
     const r = round();
-    handsRow.innerHTML = '';
-    if (!r || !r.rolled) {
-      hands = [];
-      selected = null;
-      handInfo.innerHTML = '';
-      app.rv.hud.sb.setIdle();
-      previewDice([]);
-      return;
-    }
-    const prevIds = new Set(hands.map((x) => x.handId));
-    const prevSel = selected;
-    hands = G.availableHands(app.run);
-    if (resetSel || !hands.find((x) => x.handId === selected && x.allowed)) {
-      const best = hands.find((x) => x.allowed);
-      selected = best ? best.handId : null;
-    }
-    // neue Hände nach einem Nachwurf „ploppen“ auf; bessere Auswahl stupst die Scorebox an
-    const fresh = prevIds.size > 0;
-    let k = 0;
-    for (const hd of hands) {
-      const chip = h(`button.hand-chip${hd.allowed ? '' : '.hand-chip--off'}${hd.handId === selected ? '.hand-chip--sel' : ''}`, { type: 'button', vars: { hue: G.HANDS[hd.handId].hue }, dataset: { hand: hd.handId } },
-        h('span.hc-name', hd.name),
-        h('span.hc-base', h('b.kw-chips', fmt(hd.base.chips)), '×', h('b.kw-mult', String(hd.base.mult))),
-        hd.hidden ? h('span.hc-q', '?') : null);
-      chip.addEventListener('click', () => {
-        audio.init();
-        if (!hd.allowed) { nope(chip); audio.play('deny'); app.toast(hd.reason || 'Nicht erlaubt'); return; }
-        selectHand(hd.handId);
-      });
-      chip.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') previewDice(hd.scoring); });
-      chip.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') previewSelected(); });
-      attachTooltip(chip, () => ({
-        title: hd.name, kind: `Hand · Stufe ${hd.level}`, hue: G.HANDS[hd.handId].hue,
-        body: rich(`${G.HANDS[hd.handId].desc} Basis: ${hd.base.chips} Punkte × ${hd.base.mult} Multi.`) + (hd.allowed ? '' : `<br><b class="kw kw-bad">${hd.reason || 'Nicht erlaubt'}</b>`) + (hd.hidden ? '<br>Verdeckte Würfel sind beteiligt.' : ''),
-      }));
-      handsRow.appendChild(chip);
-      if (!prevIds.has(hd.handId)) popIn(chip, 240, 50 * k++);
-    }
-    if (G.mustFizzle(app.run)) {
-      handInfo.innerHTML = '<b class="kw kw-bad">Keine erlaubte Hand</b> – nur ein Fehlwurf ist möglich.';
-    } else handInfo.innerHTML = '';
-    const improved = fresh && selected && selected !== prevSel && k > 0;
-    previewSelected(improved);
-    if (improved) audio.play('card_flip', { gain: 0.5, pitch: 4 });
-  }
-
-  function selectHand(id) {
-    if (busy) return;
-    selected = id;
-    for (const c of handsRow.children) c.classList.toggle('hand-chip--sel', c.dataset.hand === id);
-    const c = handsRow.querySelector(`[data-hand="${id}"]`);
-    if (c) { juice(c, 0.2); c.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
-    const hd = hands.find((x) => x.handId === id);
-    audio.play('card_pick', { gain: 0.5, pitch: hd ? Math.min(9, hd.rank) : 0 });
-    previewSelected(true);
-  }
-
-  function previewSelected(pop) {
-    const hd = hands.find((x) => x.handId === selected);
     const sb = app.rv.hud.sb;
-    if (!hd) {
-      if (hands.length && G.mustFizzle(app.run)) { sb.setHand('Fehlwurf', null, { bad: true }); sb.set(0, 0); }
-      previewDice([]);
+    const prev = cur;
+    if (!r || !r.rolled) {
+      cur = null;
+      sb.setIdle();
+      markDice(null);
       return;
     }
-    sb.setHand(hd.name, hd.level, { pop });
-    sb.set(hd.base.chips, hd.base.mult, pop ? { bump: 'both', amount: 0.15 } : {});
-    previewDice(hd.scoring);
+    const hh = G.heldHand(app.run);
+    const fz = G.mustFizzle(app.run);
+    cur = hh;
+    markDice(hh, !quiet && hh && hh.handId && (!prev || prev.handId !== hh.handId));
+    const key = (x) => (x && x.handId ? `${x.handId}:${x.allowed}` : x ? 'none' : '');
+    const changed = key(prev) !== key(hh);
+    if (hh && hh.handId && hh.allowed) {
+      sb.setHand(hh.name, hh.level, { pop: changed && !quiet });
+      sb.set(hh.base.chips, hh.base.mult, changed && !quiet ? { bump: 'both', amount: 0.15 } : {});
+      if (changed && !quiet) {
+        const up = !prev || !prev.handId || !prev.allowed || hh.rank > prev.rank;
+        audio.play(up ? 'card_flip' : 'card_pick', { gain: up ? 0.55 : 0.4, pitch: up ? Math.min(9, hh.rank * 1.5) : -2 });
+      }
+    } else if (fz) {
+      sb.setHand('Fehlwurf', null, { bad: true });
+      sb.set(0, 0);
+    } else if (hh && hh.handId) {
+      sb.setHand(hh.name, null, { bad: true });
+      sb.set(hh.base.chips, hh.base.mult);
+      if (changed && !quiet) audio.play('deny', { gain: 0.5 });
+    } else {
+      sb.setPrompt('Halte Würfel', 'für eine Hand');
+    }
   }
 
-  function previewDice(idx) {
-    const set = new Set(idx);
+  /** Würfel-Klassen (Muster / zählt nicht) und Muster-Leiste setzen. */
+  function markDice(hh, pulse) {
+    const pat = new Set(hh && hh.handId ? hh.dice : []);
+    const ok = !!(hh && hh.allowed);
+    const hue = hh && hh.handId ? G.HANDS[hh.handId].hue : 0;
     for (let i = 0; i < tray.count; i++) {
       const d = tray.die(i);
-      if (d) d.el.classList.toggle('die--preview', set.has(i));
+      if (!d) continue;
+      const r = round() && round().rolled ? round().rolled[i] : null;
+      const inPat = pat.has(i);
+      d.el.classList.toggle('die--pattern', inPat && ok);
+      d.el.classList.toggle('die--pattern-bad', inPat && !ok);
+      d.el.classList.toggle('die--nocount', !!(r && r.held && !inPat));
+      if (inPat) d.el.style.setProperty('--pat-hue', String(hue));
+      if (inPat && pulse) d.juice(0.14);
     }
+    // Leiste
+    const fz = round() && round().rolled ? G.mustFizzle(app.run) : false;
+    patBar.style.setProperty('--hue', String(hue));
+    patBar.classList.toggle('pat-bar--on', !!(hh && hh.handId));
+    patBar.classList.toggle('pat-bar--bad', !!(hh && hh.handId && !ok));
+    const wasLabel = patLabel.textContent;
+    if (hh && hh.handId) {
+      patLabel.innerHTML = '';
+      patLabel.append(h('span.pl-name', hh.name), h('span.pl-n', hh.dice.length === 1 ? '1 Würfel' : `${hh.dice.length} Würfel`));
+      if (pulse || wasLabel === '') popIn(patLabel, 220);
+    } else patLabel.textContent = '';
+    let info = '';
+    if (!round() || !round().rolled) info = '';
+    else if (fz) info = '<b class="kw kw-bad">Keine erlaubte Hand im Wurf</b> – nur ein Fehlwurf ist möglich.';
+    else if (!hh) info = `${HOLD_HINT} – tippe sie an (Tasten <b>1–7</b>).`;
+    else if (!hh.handId) info = `<b class="kw kw-bad">${hh.reason}</b>`;
+    else if (!ok) info = `<b class="kw kw-bad">${hh.reason || 'Nicht erlaubt'}</b> – halte andere Würfel.`;
+    else if (hh.blocked) info = `<span class="kw-bad">${G.HANDS[hh.blocked].name} ist verboten</span> – es zählt ${hh.name}.`;
+    else if (hh.heldNotScoring.length) info = `<span class="pi-dim">${hh.heldNotScoring.length === 1 ? '1 gehaltener Würfel zählt' : `${hh.heldNotScoring.length} gehaltene Würfel zählen`} nicht</span>`;
+    patInfo.innerHTML = info;
+    placePattern();
+  }
+
+  /** Klammer unter die Muster-Würfel legen (Positionen relativ zur Leiste). */
+  function placePattern() {
+    const hh = cur;
+    if (!hh || !hh.handId || !hh.dice.length || !patBar.isConnected) { patBracket.style.display = 'none'; patLabel.style.left = '50%'; return; }
+    const br = patBar.getBoundingClientRect();
+    if (!br.width) return;
+    const xs = hh.dice.map((i) => { const rr = tray.getDieRect(i); return rr ? rr.left + rr.width / 2 - br.left : 0; });
+    const x0 = Math.min(...xs), x1 = Math.max(...xs);
+    patBracket.style.display = '';
+    patBracket.style.left = `${x0}px`;
+    patBracket.style.width = `${Math.max(0, x1 - x0)}px`;
+    patBracket.innerHTML = xs.map((x) => `<i class="pat-tick" style="left:${x - x0}px"></i>`).join('');
+    const mid = (x0 + x1) / 2;
+    const lw = patLabel.offsetWidth || 80;
+    patLabel.style.left = `${Math.max(lw / 2 + 4, Math.min(br.width - lw / 2 - 4, mid))}px`;
   }
 
   function syncDice() {
@@ -148,6 +187,7 @@ export function createPlay(app) {
     tray.setDice(app.run.dice, r && r.rolled ? r.rolled : null);
     if (!(r && r.rolled)) for (let i = 0; i < tray.count; i++) { tray.setHeld(i, false); tray.die(i).setShackled(false); }
     tray.clearHighlight();
+    wireTips();
   }
 
   // ------------------------------------------------------------------ Aktionen
@@ -162,7 +202,10 @@ export function createPlay(app) {
     refreshButtons();
     app.save();
     const r = round();
-    for (let i = 0; i < tray.count; i++) { tray.setHeld(i, false); tray.die(i).setShackled(false); tray.die(i).el.classList.remove('die--preview'); }
+    hideTooltip();
+    for (let i = 0; i < tray.count; i++) { tray.setHeld(i, false); tray.die(i).setShackled(false); }
+    cur = null;
+    markDice(null);
     tray.clearHighlight();
     if (isLastThrow() && r.throwsUsed > 0) {
       // letzter Wurf: kurzer Spannungsmoment vor dem Wurf
@@ -181,7 +224,7 @@ export function createPlay(app) {
     if (r.rolled.some((x) => x.shackled)) audio.play('hold', { pitch: -5 });
     busy = false;
     afterRoll(true);
-    app.tutorial('hold', () => hint(tray.el, 'Tippe Würfel an (oder Tasten <b>1–7</b>), um sie zu <b>halten</b>. Gehaltene Würfel bleiben beim Nachwürfeln liegen.', { side: 'above' }));
+    app.tutorial('hold', () => hint(tray.el, 'Tippe Würfel an (oder Tasten <b>1–7</b>), um sie zu <b>halten</b>. Die gehaltenen Würfel bilden deine <b>Hand</b> – nur die Würfel des Musters werten.', { side: 'above' }));
   }
 
   async function reroll() {
@@ -197,7 +240,8 @@ export function createPlay(app) {
     const evRoll = res.events.find((e) => e.type === 'roll');
     const idx = evRoll ? evRoll.dice : [];
     const vals = idx.map((i) => ({ v: r.rolled[i].v, faceIndex: r.rolled[i].faceIndex, hidden: r.rolled[i].hidden }));
-    for (const i of idx) tray.die(i).el.classList.remove('die--preview');
+    hideTooltip();
+    for (const i of idx) tray.setHeld(i, false); // Fessel: gefesselte Würfel fliegen mit
     app.rv.hud.update({ bump: true, keepScore: true, keepMoney: true });
     audio.play('roll_start', { gain: 0.8 });
     // nur noch 1–2 Würfel offen, der Rest gehalten: das ist der Moment – Spannungs-Würfel + Anstieg
@@ -221,7 +265,6 @@ export function createPlay(app) {
     app.afterAction(res.events.filter((e) => e.type !== 'roll' && e.type !== 'flip'), { tickMoney: true });
     busy = false;
     afterRoll(true);
-    app.tutorial('score', () => hint(bScore, 'Wähle unten eine <b>Hand</b> und drücke <b>Werten</b>. Jede Wertung kostet einen Wurf – erreiche das <b>Ziel</b>, bevor die Würfe ausgehen.', { side: 'above' }));
   }
 
   function topOf(i) {
@@ -249,12 +292,18 @@ export function createPlay(app) {
     audio.play('dice_clack', { gain: held ? 0.35 : 0.6, pan: panOf(i) });
     if (tray.die(i)) tray.die(i).juice(held ? 0.12 : 0.08);
     app.save();
+    refreshHand();
     refreshButtons();
-    app.tutorial('reroll', () => hint(bReroll, '<b>Nachwürfeln</b> wirft alle nicht gehaltenen Würfel neu. Der Vorrat an Nachwürfen gilt für die ganze Partie.', { side: 'above' }));
+    refreshTooltip(tray.dieEl(i));
+    const tut = (app.profile && app.profile.tutorial) || {};
+    if (cur && cur.handId && cur.allowed && !tut.score) app.tutorial('score', () => hint(bScore, 'Halte die Würfel deiner Hand und werte sie: <b>Werten</b> zählt nur die Würfel des Musters. Jede Wertung kostet einen Wurf – erreiche das <b>Ziel</b>, bevor die Würfe ausgehen.', { side: 'above' }));
+    else app.tutorial('reroll', () => hint(bReroll, '<b>Nachwürfeln</b> wirft alle nicht gehaltenen Würfel neu. Der Vorrat an Nachwürfen gilt für die ganze Partie.', { side: 'above' }));
   }
 
-  function afterRoll(resetSel) {
-    refreshHands(resetSel);
+  function afterRoll(quiet) {
+    const r = round();
+    if (r && r.rolled) r.rolled.forEach((x, i) => tray.setHeld(i, !!x.held));
+    refreshHand(quiet);
     refreshButtons();
     app.rv.hud.update({ keepScore: true, keepMoney: true });
   }
@@ -265,14 +314,21 @@ export function createPlay(app) {
     if (!r || !r.rolled) return;
     const fz = G.mustFizzle(app.run);
     const before = r.rolled.map((x) => ({ ...x }));
-    const res = G.scoreThrow(app.run, fz ? undefined : selected || undefined);
+    if (!fz && !(cur && cur.handId && cur.allowed)) {
+      nope(bScore); audio.play('deny');
+      app.toast(cur && cur.reason ? cur.reason : HOLD_HINT);
+      if (cur) for (const i of cur.dice) if (tray.die(i)) tray.die(i).resist();
+      return;
+    }
+    const res = G.scoreThrow(app.run);
     if (!res.ok) { nope(bScore); audio.play('deny'); app.toast(res.reason); return; }
+    hideTooltip();
     busy = true;
     closeHint();
     app.busy = true;
     app.rv.belt.setLocked(true);
     refreshButtons();
-    handsRow.classList.add('hands-row--used');
+    patBar.classList.add('pat-bar--used');
     app.save();
     // verdeckte Würfel aufdecken
     const reveal = before.map((x, i) => (x.hidden ? i : -1)).filter((i) => i >= 0);
@@ -281,12 +337,13 @@ export function createPlay(app) {
       await Promise.all(reveal.map((i) => tray.turn(i, before[i].v, { faceIndex: before[i].faceIndex, hidden: false })));
       await time.wait(200);
     }
-    previewDice([]);
     for (let i = 0; i < tray.count; i++) tray.setHeld(i, false);
+    cur = null;
+    markDice(null);
     el.classList.add('play--scoring');
     app.rv.hud.update({ keepScore: true, keepMoney: true, bump: true });
     try { await playScore(app, res.result); } catch (err) { console.error(err); }
-    handsRow.classList.remove('hands-row--used');
+    patBar.classList.remove('pat-bar--used');
     el.classList.remove('play--scoring');
     // Folge-Ereignisse
     const evs = res.events;
@@ -327,7 +384,7 @@ export function createPlay(app) {
       await banner('Zweiter Atem!', { kind: 'info', sub: 'Ein weiterer Wurf', hold: 700 });
     }
     syncDice();
-    refreshHands();
+    refreshHand(true);
     refreshButtons();
     app.rv.hud.update({ bump: true });
     if (app.settings.autoThrow && round() && round().throwsLeft > 0) {
@@ -401,6 +458,7 @@ export function createPlay(app) {
     }
     tray.setDice(app.run.dice, r.rolled || null);
     if (r.rolled) r.rolled.forEach((x, i) => { tray.setHeld(i, !!x.held); tray.die(i).setShackled(!!x.shackled); });
+    wireTips();
     for (const e of events) {
       if (e.type === 'faceChange' || e.type === 'dieChange') {
         const i = app.run.dice.findIndex((d) => d.id === e.dieId);
@@ -411,7 +469,7 @@ export function createPlay(app) {
         if (i >= 0 && tray.die(i)) popIn(tray.die(i).el, 300);
       }
     }
-    refreshHands();
+    refreshHand();
     refreshButtons();
   }
 
@@ -423,7 +481,8 @@ export function createPlay(app) {
       entered = true;
       const r = round();
       syncDice();
-      refreshHands(true);
+      cur = null;
+      refreshHand(true);
       refreshButtons();
       const w = r && r.wardenId ? G.WARDENS[r.wardenId] : null;
       app.mood(w ? 'warden' : 'round');
@@ -447,8 +506,8 @@ export function createPlay(app) {
       }
       tray.layout();
     },
-    leave() { entered = false; closeHint(); el.classList.remove('play--over', 'play--last'); },
-    refresh() { if (entered) { refreshHands(); refreshButtons(); } },
+    leave() { entered = false; closeHint(); hideTooltip(); el.classList.remove('play--over', 'play--last'); },
+    refresh() { if (entered) { refreshHand(true); refreshButtons(); } },
     onConsumableEvents,
     onKey(e) {
       if (busy) return false;
@@ -461,14 +520,6 @@ export function createPlay(app) {
       }
       if (e.key === 'Enter') { if (r.rolled && !e.repeat) score(); return true; }
       if (/^[1-7]$/.test(e.key)) { toggleHold(Number(e.key) - 1); return true; }
-      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-        const allowed = hands.filter((x) => x.allowed);
-        if (!allowed.length) return true;
-        let k = allowed.findIndex((x) => x.handId === selected);
-        k = (k + (e.key === 'ArrowRight' ? 1 : -1) + allowed.length) % allowed.length;
-        selectHand(allowed[k].handId);
-        return true;
-      }
       return false;
     },
   };

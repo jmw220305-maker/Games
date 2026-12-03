@@ -27,7 +27,7 @@ export function faceWeights(die) {
     let hi = -1;
     let hiIdx = 0;
     die.faces.forEach((f, i) => {
-      const v = f.mark === 'stone' ? 0 : f.v;
+      const v = f.v;
       if (v > hi) {
         hi = v;
         hiIdx = i;

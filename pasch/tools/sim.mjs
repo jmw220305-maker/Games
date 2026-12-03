@@ -27,7 +27,6 @@ function sampleFace(bot, die) {
 
 /** Logik-Wert einer Fläche (wie scoring.rolledValues). */
 function logicValue(run, die, face, v, warden, fate) {
-  if (face.mark === 'stone') return { v: 0, wild: false };
   if (face.mark === 'star' || (fate && v === 1)) return { v: 0, wild: true };
   if (warden && warden.leaden && (v === 1 || v === 2)) return { v: 0, wild: false };
   return { v, wild: false };
@@ -129,20 +128,20 @@ function holdCandidates(run, base) {
 }
 
 function bestScoreNow(run) {
-  let hands = G.availableHands(run).filter((h) => h.allowed);
+  let hands = G.throwHands(run).filter((h) => h.allowed);
   const w = run.round.wardenId ? WARDENS[run.round.wardenId] : null;
   if (w && w.fixation && !run.round.playedHands.length && run.round.score + 0 < run.round.target) {
     // Fixierung: eine leicht wiederholbare Hand festlegen (Paar ist fast immer enthalten)
     const pair = hands.find((h) => h.handId === 'pair');
     if (pair) {
       const r = G.previewScore(run, 'pair');
-      if (r && r.total < run.round.target - run.round.score) return { handId: 'pair', total: r.total };
+      if (r && r.total < run.round.target - run.round.score) return { handId: 'pair', dice: pair.dice, total: r.total };
     }
   }
   let best = null;
   for (const h of hands.slice(0, 5)) {
     const r = G.previewScore(run, h.handId);
-    if (r && (!best || r.total > best.total)) best = { handId: h.handId, total: r.total };
+    if (r && (!best || r.total > best.total)) best = { handId: h.handId, dice: h.dice, total: r.total };
   }
   return best;
 }
@@ -187,9 +186,20 @@ function playThrow(run, bot) {
     });
     if (bot.snapshots.length > 24) bot.snapshots.shift();
   }
+  // Die Hand wird aus den gehaltenen Würfeln gebildet: genau die Würfel der gewünschten Hand halten
+  // (mit Klebrigen Fingern zusätzlich alle übrigen – sie zählen nicht, geben aber Punkte).
+  if (now) holdForHand(run, now);
   res = G.scoreThrow(run, now ? now.handId : undefined);
   if (!res.ok) throw new Error('scoreThrow: ' + res.reason);
   return res;
+}
+
+function holdForHand(run, now) {
+  const sticky = run.talismans.some((t) => t.id === 'sticky' && !t.disabled);
+  run.round.rolled.forEach((r, i) => {
+    const want = now.dice.includes(i) || sticky;
+    if (!!r.held !== want) G.toggleHold(run, i);
+  });
 }
 
 // ------------------------------------------------------------------ Laden
@@ -232,9 +242,10 @@ function configScore(run, bot, talismans) {
     base.round.rolled.forEach((r, i) => { r.v = base.dice[i].faces[r.faceIndex].v + (r.nudged || 0); });
     const hands = handsInThrow(base).slice(0, 3);
     let best = 0;
+    const sticky = talismans.some((t) => t.id === 'sticky');
     for (const h of hands) {
       const c = lightClone(base);
-      c.round = { ...base.round, flags: { grudged: [], rebate: 0 } };
+      c.round = { ...base.round, flags: { grudged: [], rebate: 0 }, rolled: base.round.rolled.map((r, i) => ({ ...r, held: sticky || h.dice.includes(i) })) };
       const r = computeScore(c, h);
       if (r.total > best) best = r.total;
     }

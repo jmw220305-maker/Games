@@ -82,7 +82,7 @@ export function makeExtraTalismans(TALISMANS) {
     },
     {
       id: 'quarry', name: 'Steinbruch', rarity: 'common', price: 4, glyph: '▩', hue: 30,
-      desc: 'Gewertete Stein-Flächen geben zusätzlich +40 Punkte und +4 Multi.',
+      desc: 'Stein-Flächen im Muster geben zusätzlich +40 Punkte und +4 Multi.',
       onDie: (ctx, d) => (d.mark === 'stone' ? [chips(40), mult(4)] : null),
     },
     {

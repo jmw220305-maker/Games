@@ -16,7 +16,8 @@ function activeTalisman(run, id) {
   return run.talismans.some((t) => t.id === id && !t.disabled);
 }
 
-/** Werte des aktuellen Wurfs für die Logik (verdeckte Würfel zählen mit). */
+/** Werte des aktuellen Wurfs für die Logik (verdeckte Würfel zählen mit). Stein-Flächen behalten ihre Augenzahl.
+ * plain[i] = Anzeigewert für Effekte, die alle Würfel lesen (Stern außerhalb des Musters: aufgedruckte Zahl). */
 export function rolledValues(run) {
   const round = run.round;
   const warden = currentWarden(run);
@@ -24,7 +25,7 @@ export function rolledValues(run) {
   const fate = activeTalisman(run, 'fate');
   const values = [];
   const wild = [];
-  const stone = [];
+  const plain = [];
   let wildMax = 6;
   round.rolled.forEach((r, i) => {
     const die = run.dice[i];
@@ -32,54 +33,115 @@ export function rolledValues(run) {
     wildMax = Math.max(wildMax, die.sides);
     let v = r.v;
     let w = false;
-    const isStone = face.mark === 'stone';
-    if (isStone) v = 0;
-    else if (face.mark === 'star') w = true;
+    if (face.mark === 'star') w = true;
     else if (fate && v === 1) w = true;
     if (!w && leaden && (v === 1 || v === 2)) v = 0;
     values.push(w ? 0 : v);
     wild.push(w);
-    stone.push(isStone);
+    plain.push(w ? Math.max(0, r.v) : v);
   });
-  return { values, wild, stone, wildMax };
+  return { values, wild, plain, wildMax };
 }
 
-/** Alle Hände im aktuellen Wurf inkl. Wächter-Erlaubnis. */
-export function handsInThrow(run) {
+function allowedFor(run, handId) {
+  const round = run.round;
+  const warden = currentWarden(run);
+  if (warden && warden.noRepeat && round.playedHands.includes(handId)) return 'Das Echo: Diese Hand wurde schon gewertet';
+  if (warden && warden.fixation && round.playedHands.length && !contains(handId, round.playedHands[0])) {
+    return `Die Fixierung: Nur noch Hände mit ${HANDS[round.playedHands[0]].name} erlaubt`;
+  }
+  return null;
+}
+
+/**
+ * Hände aus einer Teilmenge der Würfel (mask[i] = Würfel i zählt; ohne mask alle Würfel) inkl. Wächter-Erlaubnis,
+ * ranghöchste zuerst. Gewertet werden nur die Würfel des Musters (scoring === dice).
+ * Eine Streuung ohne Würfel gibt es nur, wenn im ganzen Wurf kein Würfel Augen zeigt (sonst steckte man fest).
+ */
+export function handsFor(run, mask) {
   const round = run.round;
   if (!round || !round.rolled) return [];
-  const { values, wild, stone, wildMax } = rolledValues(run);
-  const found = detectHands(values, wild, { wildMax });
-  const warden = currentWarden(run);
+  const { values, wild, plain, wildMax } = rolledValues(run);
+  const anyValued = values.some((v, i) => v > 0 || wild[i]);
+  const inMask = (i) => !mask || !!mask[i];
+  const v2 = values.map((v, i) => (inMask(i) ? v : 0));
+  const w2 = wild.map((w, i) => inMask(i) && w);
+  const found = detectHands(v2, w2, { wildMax }).filter((f) => f.dice.length > 0 || !anyValued);
   return found.map((f) => {
     const h = HANDS[f.handId];
     const level = run.handLevels[f.handId] || 1;
-    let allowed = true;
-    let reason = null;
-    if (warden && warden.noRepeat && round.playedHands.includes(f.handId)) {
-      allowed = false;
-      reason = 'Das Echo: Diese Hand wurde schon gewertet';
-    }
-    if (warden && warden.fixation && round.playedHands.length && !contains(f.handId, round.playedHands[0])) {
-      allowed = false;
-      reason = `Die Fixierung: Nur noch Hände mit ${HANDS[round.playedHands[0]].name} erlaubt`;
-    }
-    const scoring = [...new Set([...f.dice, ...stone.map((s, i) => (s ? i : -1)).filter((i) => i >= 0)])].sort((a, b) => a - b);
+    const reason = allowedFor(run, f.handId);
+    // Belegung aller Würfel: Muster-/Masken-Würfel aus der Erkennung, die übrigen mit ihrem Anzeigewert
+    const vals = f.values.map((v, i) => (inMask(i) ? v : plain[i]));
     return {
       handId: f.handId,
       name: h.name,
       rank: h.rank,
       dice: f.dice,
-      scoring,
-      values: f.values,
+      scoring: f.dice.slice(),
+      values: vals,
       base: baseWithWarden(run, f.handId, level),
       level,
-      allowed,
+      allowed: !reason,
       reason,
       secret: h.secret,
       hidden: f.dice.some((i) => round.rolled[i].hidden),
     };
   });
+}
+
+/** Alle Hände im ganzen Wurf (alle Würfel, unabhängig vom Halten) – für Fehlwurf-Regel, Bot und Vorschauen. */
+export function handsInThrow(run) {
+  return handsFor(run, null);
+}
+
+/** Hände, die die gehaltenen Würfel bilden (ranghöchste zuerst). */
+export function handsInHeld(run) {
+  const round = run.round;
+  if (!round || !round.rolled) return [];
+  const mask = round.rolled.map((r) => !!r.held);
+  const any = mask.some(Boolean);
+  const list = handsFor(run, mask);
+  // ohne gehaltene Würfel gibt es nichts zu werten (außer im Sonderfall „kein Würfel zeigt Augen“)
+  return any ? list : list.filter((e) => e.dice.length === 0);
+}
+
+/** Keine erlaubte Hand im ganzen Wurf (Wächter Echo/Fixierung) → nur ein Fehlwurf ist möglich. */
+export function throwMustFizzle(run) {
+  const round = run.round;
+  if (!round || !round.rolled) return false;
+  return !handsInThrow(run).some((h) => h.allowed);
+}
+
+/**
+ * Die Hand der gehaltenen Würfel: die beste erlaubte darin enthaltene Hand.
+ * → null (nichts gehalten) oder { handId|null, name, rank, level, base, dice /*Muster*\/, scoring, values,
+ *   held:[i], heldNotScoring:[i], allowed, reason, blocked /*beste, aber verbotene Hand*\/, fizzle, hidden }
+ */
+export function heldHand(run) {
+  const round = run.round;
+  if (!round || !round.rolled) return null;
+  const held = [];
+  round.rolled.forEach((r, i) => { if (r.held) held.push(i); });
+  const list = handsInHeld(run);
+  const fizzle = throwMustFizzle(run);
+  if (!list.length) {
+    if (!held.length) return null;
+    return { handId: null, name: null, rank: -1, level: 0, base: null, dice: [], scoring: [], values: [], held,
+      heldNotScoring: held, allowed: false, reason: 'Die gehaltenen Würfel zeigen keine Augen', blocked: null, fizzle, hidden: false };
+  }
+  const top = list[0];
+  const best = list.find((e) => e.allowed);
+  const e = best || top;
+  return {
+    ...e,
+    held,
+    heldNotScoring: held.filter((i) => !e.dice.includes(i)),
+    allowed: !!best,
+    reason: best ? (best !== top ? top.reason : null) : top.reason,
+    blocked: best && best !== top ? top.handId : best ? null : top.handId,
+    fizzle,
+  };
 }
 
 function baseWithWarden(run, handId, level) {
@@ -195,6 +257,8 @@ export function computeScore(run, entry) {
   let highestScoringIndex = -1;
   for (const i of valuedScoring) if (highestScoringIndex < 0 || values[i] > values[highestScoringIndex]) highestScoringIndex = i;
   const allValues = entry.values.slice();
+  const heldIdx = [];
+  rolled.forEach((r, i) => { if (r.held) heldIdx.push(i); });
   const ctx = {
     run,
     round,
@@ -203,6 +267,8 @@ export function computeScore(run, entry) {
     level,
     scoring,
     values: allValues,
+    held: heldIdx,
+    heldNotScoring: heldIdx.filter((i) => !scoring.includes(i)),
     rolled,
     sumAll: allValues.reduce((a, v) => a + Math.max(0, v), 0),
     modeValue,

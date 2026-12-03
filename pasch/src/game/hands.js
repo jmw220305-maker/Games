@@ -1,7 +1,7 @@
 // Hände: Definitionen, Erkennung (inkl. Wild), Enthaltensein.
 
 export const HANDS = {
-  scatter: { id: 'scatter', name: 'Streuung', rank: 0, chips: 10, mult: 2, perLevel: { chips: 20, mult: 1 }, secret: false, desc: 'Keine Kombination – der höchste Würfel wertet.', glyph: '⁘', hue: 210 },
+  scatter: { id: 'scatter', name: 'Streuung', rank: 0, chips: 10, mult: 2, perLevel: { chips: 20, mult: 1 }, secret: false, desc: 'Ein einzelner gehaltener Würfel – hältst du mehrere ohne Muster, wertet nur der höchste.', glyph: '⁘', hue: 210 },
   pair: { id: 'pair', name: 'Paar', rank: 1, chips: 20, mult: 3, perLevel: { chips: 30, mult: 1 }, secret: false, desc: 'Zwei gleiche Augenzahlen.', glyph: '⚁', hue: 180 },
   twopair: { id: 'twopair', name: 'Zwei Paare', rank: 2, chips: 40, mult: 3, perLevel: { chips: 40, mult: 1 }, secret: false, desc: 'Zwei verschiedene Paare.', glyph: '⚃', hue: 160 },
   triple: { id: 'triple', name: 'Drilling', rank: 3, chips: 60, mult: 4, perLevel: { chips: 40, mult: 2 }, secret: false, desc: 'Drei gleiche Augenzahlen.', glyph: '⚂', hue: 140 },

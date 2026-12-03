@@ -30,7 +30,7 @@ export function createScorebox() {
     setIdle() {
       const l = api.last;
       el.classList.add('scorebox--idle');
-      el.classList.remove('scorebox--bad');
+      el.classList.remove('scorebox--bad', 'scorebox--prompt');
       if (l) {
         name.textContent = l.name;
         level.textContent = 'Letzter Wurf';
@@ -47,8 +47,18 @@ export function createScorebox() {
         mult.textContent = '–';
       }
     },
+    /** Aufforderung ohne Hand (z. B. „Halte Würfel“): Name gedimmt, Werte als Striche. */
+    setPrompt(text, sub = '') {
+      el.classList.remove('scorebox--idle', 'scorebox--bad');
+      el.classList.add('scorebox--empty', 'scorebox--prompt');
+      name.textContent = text;
+      level.textContent = sub;
+      cv = 0; mv = 0;
+      chips.textContent = '–';
+      mult.textContent = '–';
+    },
     setHand(n, lvl, o = {}) {
-      el.classList.remove('scorebox--idle');
+      el.classList.remove('scorebox--idle', 'scorebox--prompt');
       name.textContent = n || '—';
       level.textContent = lvl ? `Stufe ${lvl}` : '';
       el.classList.toggle('scorebox--empty', !n);

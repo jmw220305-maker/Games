@@ -21,7 +21,7 @@ export function roundRun(opts = {}) {
   r = G.beginThrow(run);
   if (!r.ok) throw new Error(r.reason);
   if (opts.prep) opts.prep(run);
-  if (opts.values) setRolled(run, opts.values, opts.marks);
+  if (opts.values) setRolled(run, opts.values, opts.marks, opts.held);
   return run;
 }
 
@@ -36,8 +36,9 @@ export function giveTalisman(run, id) {
   return t;
 }
 
-/** Setzt die geworfenen Würfel auf feste Werte (und optional Prägungen der gezeigten Fläche). */
-export function setRolled(run, values, marks = []) {
+/** Setzt die geworfenen Würfel auf feste Werte (und optional Prägungen der gezeigten Fläche).
+ * held: Indizes der gehaltenen Würfel (Standard: alle – die Hand wird aus den gehaltenen Würfeln gebildet). */
+export function setRolled(run, values, marks = [], held) {
   values.forEach((v, i) => {
     const die = run.dice[i];
     let fi = die.faces.findIndex((f) => f.v === v);
@@ -50,11 +51,22 @@ export function setRolled(run, values, marks = []) {
     r.faceIndex = fi;
     r.v = die.faces[fi].v;
     r.hidden = false;
-    r.held = false;
+    r.held = held ? held.includes(i) : !r.shackled;
     r.nudged = 0;
   });
 }
 
 export function stepsOf(res) {
   return res.result.steps.map((s) => s.type);
+}
+
+/** Genau diese Würfel halten (alle anderen loslassen). */
+export function holdOnly(run, idx) {
+  run.round.rolled.forEach((r, i) => { r.held = idx.includes(i); });
+}
+
+/** Alle Würfel halten und werten (die Hand wird aus den gehaltenen Würfeln gebildet). */
+export function scoreAll(run, handId) {
+  if (run.round && run.round.rolled) run.round.rolled.forEach((r) => { r.held = true; });
+  return G.scoreThrow(run, handId);
 }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as G from '../src/game/index.js';
-import { roundRun, setRolled, giveTalisman } from './helpers.js';
+import { roundRun, setRolled, giveTalisman, scoreAll, holdOnly } from './helpers.js';
 
 test('15 Wächter mit Daten; Pool nach Einsatz', () => {
   assert.equal(G.WARDEN_IDS.length, 15);
@@ -56,6 +56,49 @@ test('Das Echo: keine Hand zweimal; Fehlwurf wenn nichts erlaubt', () => {
   assert.equal(res.result.total, 0);
 });
 
+test('Das Echo mit gehaltenem Full House: beste erlaubte enthaltene Hand', () => {
+  const run = roundRun({ warden: 'echo', values: [4, 4, 4, 2, 2], target: 1e9 });
+  run.round.throwsLeft = 10;
+  assert.equal(G.scoreThrow(run).result.handId, 'fullhouse');
+  G.beginThrow(run);
+  setRolled(run, [4, 4, 4, 2, 2]);
+  const hh = G.heldHand(run);
+  assert.equal(hh.handId, 'parity', 'Full House verboten → beste erlaubte Hand der gehaltenen Würfel');
+  assert.equal(hh.allowed, true);
+  assert.equal(hh.blocked, 'fullhouse');
+  assert.match(hh.reason, /Echo/);
+  assert.equal(G.scoreThrow(run).result.handId, 'parity');
+  // nur den Drilling halten → Drilling
+  G.beginThrow(run);
+  setRolled(run, [4, 4, 4, 2, 2], [], [0, 1, 2]);
+  assert.equal(G.heldHand(run).handId, 'triple');
+  const r = G.scoreThrow(run);
+  assert.deepEqual(r.result.dice, [0, 1, 2]);
+  // Paar halten → Paar; danach ist das Paar verboten
+  G.beginThrow(run);
+  setRolled(run, [4, 4, 1, 3, 6], [], [0, 1]);
+  assert.equal(G.scoreThrow(run).result.handId, 'pair');
+  G.beginThrow(run);
+  setRolled(run, [4, 4, 1, 3, 6], [], [0, 1]);
+  const hp = G.heldHand(run);
+  assert.equal(hp.handId, 'scatter', 'im verbotenen Paar steckt noch die Streuung');
+  assert.deepEqual(hp.dice, [0]);
+  assert.deepEqual(hp.heldNotScoring, [1]);
+});
+
+test('Wächter: gehaltene Würfel bilden keine erlaubte Hand, der Wurf aber schon → kein Fehlwurf', () => {
+  const run = roundRun({ warden: 'echo', values: [3, 3, 1, 2, 6], target: 1e9 });
+  G.scoreThrow(run, 'scatter');
+  G.beginThrow(run);
+  setRolled(run, [3, 3, 1, 2, 6], [], [4]);
+  const hh = G.heldHand(run);
+  assert.equal(hh.allowed, false);
+  assert.equal(G.mustFizzle(run), false, 'das Paar liegt noch');
+  assert.equal(G.scoreThrow(run).ok, false);
+  holdOnly(run, [0, 1]);
+  assert.equal(G.scoreThrow(run).result.handId, 'pair');
+});
+
 test('Die Fixierung: nur Hände, die die erste Hand enthalten', () => {
   const run = roundRun({ warden: 'fixation', values: [3, 3, 1, 2, 6], target: 1e9 });
   G.scoreThrow(run, 'pair');
@@ -75,7 +118,7 @@ test('Der Nebel: 2 verdeckte Würfel bis zum Werten, Werte zählen trotzdem', ()
   assert.equal(run.round.rolled.filter((r) => r.hidden).length, 2);
   const res = G.beginThrow(run);
   assert.equal(res.ok, false);
-  const ev = G.scoreThrow(run);
+  const ev = scoreAll(run);
   assert.ok(ev.ok);
   G.beginThrow(run);
   assert.equal(run.round.rolled.filter((r) => r.hidden).length, 2);
@@ -97,7 +140,15 @@ test('Der Zöllner, Die Fessel, Der Wender', () => {
   run = roundRun({ warden: 'shackle' });
   const i = run.round.rolled.findIndex((r) => r.shackled);
   assert.ok(i >= 0);
-  assert.equal(G.toggleHold(run, i).reason, 'Dieser Würfel ist gefesselt');
+  // gefesselt: darf fürs Werten gehalten werden, bleibt beim Nachwürfeln aber nicht liegen
+  holdOnly(run, []);
+  assert.ok(G.toggleHold(run, i).ok);
+  assert.ok(run.round.rolled[i].held);
+  const rr = G.reroll(run);
+  assert.ok(rr.ok, 'nur der gefesselte Würfel ist gehalten – der Nachwurf geht trotzdem');
+  assert.ok(rr.events[0].dice.includes(i), 'gefesselter Würfel wird mitgewürfelt');
+  assert.equal(run.round.rolled[i].held, false);
+  assert.ok(!run.round.rolled[i].kept);
   run = roundRun({ warden: 'turner' });
   const res = G.reroll(run);
   assert.ok(res.events.some((e) => e.type === 'flip'));

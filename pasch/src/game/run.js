@@ -16,7 +16,7 @@ import { PACKS } from './content/packs.js';
 import { TAGS, TAG_IDS } from './content/tags.js';
 import { CUPS } from './content/cups.js';
 import { STAKES } from './content/stakes.js';
-import { handsInThrow, computeScore, currentWarden } from './scoring.js';
+import { handsInThrow, handsInHeld, heldHand as heldHandOf, throwMustFizzle, computeScore, currentWarden } from './scoring.js';
 import { blindTarget, blindReward, cashoutBreakdown, interest, interestRules, anteBase, priceFor } from './economy.js';
 import { enterShop, rerollOffers, pickAnteVoucher, packChoices, randomOffer, packShape } from './shop.js';
 import { acquireTalisman, removeTalisman, addConsumable, syncRolledToDice, markSeen } from './inventory.js';
@@ -287,7 +287,7 @@ export function toggleHold(run, i) {
   if (!inRound(run) || !run.round.rolled) return fail('Es liegen keine Würfel');
   const r = run.round.rolled[i];
   if (!r) return fail('Diesen Würfel gibt es nicht');
-  if (r.shackled) return fail('Dieser Würfel ist gefesselt');
+  // Gefesselte Würfel dürfen fürs Werten gehalten werden, bleiben beim Nachwürfeln aber nicht liegen.
   r.held = !r.held;
   return ok([{ type: r.held ? 'hold' : 'unhold', die: i }]);
 }
@@ -298,11 +298,14 @@ export function reroll(run) {
   if (round.rerollsLeft <= 0) return fail('Keine Nachwürfe mehr');
   const idx = [];
   round.rolled.forEach((r, i) => {
-    if (!r.held) idx.push(i);
+    if (!r.held || r.shackled) idx.push(i);
   });
   if (!idx.length) return fail('Alle Würfel sind gehalten');
   const w = currentWarden(run);
-  for (const r of round.rolled) if (r.held) r.kept = true;
+  for (const r of round.rolled) {
+    if (r.held && !r.shackled) r.kept = true;
+    if (r.shackled) r.held = false; // Fessel: wird immer mitgewürfelt
+  }
   const free = run.talismans.some((t) => {
     const def = TALISMANS[t.id];
     return def && def.freeReroll && !t.disabled && def.freeReroll(run, t, round);
@@ -337,50 +340,71 @@ export function reroll(run) {
   return ok(events);
 }
 
-/** Alle Hände im aktuellen Wurf, ranghöchste zuerst:
- * [{handId, name, rank, dice, scoring, values, base:{chips,mult}, level, allowed, reason, secret, hidden}] */
+/** Hände, die die GEHALTENEN Würfel bilden, ranghöchste zuerst:
+ * [{handId, name, rank, dice /*Muster = wertende Würfel*\/, scoring, values, base:{chips,mult}, level, allowed, reason,
+ *   secret, hidden}]. Ohne gehaltene Würfel leer. */
 export function availableHands(run) {
+  if (!inRound(run) || !run.round.rolled) return [];
+  return handsInHeld(run);
+}
+
+/** Alle Hände im ganzen Wurf (alle Würfel, unabhängig vom Halten) – Info für Bot/Debug/Fehlwurf. */
+export function throwHands(run) {
   if (!inRound(run) || !run.round.rolled) return [];
   return handsInThrow(run);
 }
 
+/**
+ * Die Hand der gehaltenen Würfel (beste erlaubte darin enthaltene Hand) für Live-Anzeige und Werten:
+ * null (nichts gehalten) oder {handId|null, name, level, base:{chips,mult}, dice /*Muster*\/, held, heldNotScoring,
+ * allowed, reason, blocked, fizzle, hidden, rank}.
+ */
+export function heldHand(run) {
+  if (!inRound(run) || !run.round.rolled) return null;
+  return heldHandOf(run);
+}
+
+const HOLD_HINT = 'Halte Würfel, um eine Hand zu bilden';
+
 function chooseEntry(run, handId) {
-  const hands = handsInThrow(run);
   if (handId) {
-    const e = hands.find((h) => h.handId === handId);
-    if (!e) return { error: 'Diese Hand liegt nicht vor' };
+    const e = handsInHeld(run).find((h) => h.handId === handId);
+    if (!e) return { error: run.round.rolled.some((r) => r.held) ? 'Die gehaltenen Würfel bilden diese Hand nicht' : HOLD_HINT };
     if (!e.allowed) return { error: e.reason || 'Diese Hand ist nicht erlaubt' };
     return { entry: e };
   }
-  const e = hands.find((h) => h.allowed);
-  if (!e) return { error: 'Keine erlaubte Hand', fizzle: true };
-  return { entry: e };
+  const hh = heldHandOf(run);
+  if (!hh) return { error: HOLD_HINT };
+  if (!hh.allowed || !hh.handId) return { error: hh.reason || 'Keine erlaubte Hand' };
+  return { entry: hh };
 }
 
-/** Liegt keine erlaubte Hand vor (Wächter Echo/Fixierung), ist nur ein Fehlwurf möglich (0 Punkte, kostet 1 Wurf). */
+/** Liegt im ganzen Wurf keine erlaubte Hand vor (Wächter Echo/Fixierung), ist nur ein Fehlwurf möglich
+ * (0 Punkte, kostet 1 Wurf) – egal, was gehalten ist. */
 export function mustFizzle(run) {
   if (!inRound(run) || !run.round.rolled) return false;
-  return !handsInThrow(run).some((h) => h.allowed);
+  return throwMustFizzle(run);
 }
 
-/** Basiswerte der gewählten (oder besten erlaubten) Hand für die Live-Anzeige. */
-export function previewHand(run, handId) {
-  if (!inRound(run) || !run.round.rolled) return null;
-  const c = chooseEntry(run, handId);
-  if (c.error) {
-    const any = handsInThrow(run).find((h) => h.handId === handId);
-    if (!any) return null;
-    return { handId: any.handId, name: any.name, chips: any.base.chips, mult: any.base.mult, dice: any.scoring, level: any.level, allowed: false };
-  }
-  const e = c.entry;
-  return { handId: e.handId, name: e.name, chips: e.base.chips, mult: e.base.mult, dice: e.scoring, level: e.level, allowed: true };
+/** Basiswerte der Hand der gehaltenen Würfel (Live-Anzeige). */
+export function previewHand(run) {
+  const e = heldHand(run);
+  if (!e || !e.handId) return null;
+  return { handId: e.handId, name: e.name, chips: e.base.chips, mult: e.base.mult, dice: e.dice, heldNotScoring: e.heldNotScoring, level: e.level, allowed: e.allowed, reason: e.reason };
 }
 
-/** Komplette Wertung auf einer Kopie (für Bot/Debug; verrät Zufall – nicht in der UI anzeigen). */
+/** Komplette Wertung auf einer Kopie (für Bot/Debug; verrät Zufall – nicht in der UI anzeigen).
+ * Ohne handId: Hand der gehaltenen Würfel. Mit handId: diese Hand aus dem ganzen Wurf, als wären genau ihre Würfel gehalten. */
 export function previewScore(run, handId) {
   if (!inRound(run) || !run.round.rolled) return null;
   const copy = deepClone(run);
-  const c = chooseEntry(copy, handId);
+  if (handId) {
+    const e = handsInThrow(copy).find((h) => h.handId === handId && h.allowed);
+    if (!e) return null;
+    copy.round.rolled.forEach((r, i) => { r.held = e.dice.includes(i); });
+    return computeScore(copy, handsInHeld(copy).find((h) => h.handId === handId) || e);
+  }
+  const c = chooseEntry(copy);
   if (c.error) return null;
   return computeScore(copy, c.entry);
 }

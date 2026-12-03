@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as G from '../src/game/index.js';
-import { roundRun, giveTalisman } from './helpers.js';
+import { roundRun, giveTalisman, scoreAll } from './helpers.js';
 
 /** Lauf bis in den ersten Laden (Kleine Partie sofort gewonnen). */
 function shopRun(seed = 'shop', setup) {
@@ -137,7 +137,7 @@ test('Neu mischen: $5, +$1 je Mal, Reset im nächsten Laden', () => {
   G.startBlind(run);
   G.beginThrow(run);
   run.round.target = 1;
-  G.scoreThrow(run);
+  scoreAll(run);
   G.cashOut(run);
   assert.equal(run.shop.rerollCost, 5);
 });

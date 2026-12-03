@@ -66,6 +66,18 @@ export function hideTooltip() {
   stickyTouch = false;
 }
 
+/** Zeigt el gerade seinen Tooltip, wird er mit frischem Inhalt neu gezeichnet (z. B. nach dem Halten eines Würfels). */
+export function refreshTooltip(el) {
+  if (!el || owner !== el || !el.__tip || !tip || !tip.classList.contains('tooltip--on')) return;
+  const c = el.__tip.getContent();
+  if (!c) { hideTooltip(); return; }
+  const sticky = stickyTouch;
+  showTooltip(el, c, { ...el.__tip.opts, sticky });
+}
+
+/** Ist gerade ein Tooltip für el offen? */
+export function tooltipOwner() { return owner; }
+
 /** Tooltips kurz unterdrücken (Drag & Drop, Animationen). */
 export function suppressTooltips(on) {
   suppressed = Math.max(0, suppressed + (on ? 1 : -1));
@@ -88,8 +100,9 @@ export function attachTooltip(el, getContent, opts = {}) {
     if (owner === el) hideTooltip();
   };
   const down = (e) => {
-    if (e.pointerType === 'mouse' && owner === el) hideTooltip();
+    if (e.pointerType === 'mouse' && owner === el && !opts.keepOnPress) hideTooltip();
   };
+  el.__tip = { getContent, opts };
   el.addEventListener('pointerenter', enter);
   el.addEventListener('pointerleave', leave);
   el.addEventListener('pointerdown', down);

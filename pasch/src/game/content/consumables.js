@@ -89,7 +89,6 @@ list.push(
     use(run, t) {
       const die = run.dice[t.die];
       die.faces[t.face].v = t.value;
-      if (die.faces[t.face].mark === 'stone') die.faces[t.face].mark = null;
       syncRolledToDice(run);
       return [{ type: 'faceChange', dieId: die.id, faceIndex: t.face, v: t.value }];
     },
@@ -111,7 +110,7 @@ list.push(
   markTool('t_azure', 'Azurtinte', 'azure', 2, '◇', 200, 'Azur-Prägung auf bis zu 2 Flächen (+30 Punkte beim Werten).'),
   markTool('t_echo', 'Echo-Rune', 'echo', 1, '↻', 170, 'Echo-Prägung auf 1 Fläche (Würfel wird 1× wiederholt).'),
   markTool('t_glass', 'Glasbläser', 'glass', 2, '◈', 185, 'Glas-Prägung auf bis zu 2 Flächen (×2 Multi, kann zerspringen).'),
-  markTool('t_stone', 'Steinmetz', 'stone', 1, '■', 30, 'Stein-Prägung auf 1 Fläche (+50 Punkte, keine Augen, wertet immer).'),
+  markTool('t_stone', 'Steinmetz', 'stone', 1, '■', 30, 'Stein-Prägung auf 1 Fläche (Augenzahl bleibt; +50 Punkte, wenn sie im Muster wertet).'),
   markTool('t_clover', 'Kleeblatt', 'clover', 2, '♣', 120, 'Klee-Prägung auf bis zu 2 Flächen (Glückschancen).'),
   {
     id: 't_lead', name: 'Bleiguss', kind: 'tool', price: TOOL_PRICE, glyph: '⊥', hue: 220,

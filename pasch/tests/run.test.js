@@ -11,12 +11,13 @@ function step(run) {
       return G.startBlind(run);
     case 'round':
       if (!run.round.rolled) return G.beginThrow(run);
-      if (run.round.rerollsLeft > 0 && run.round.rerollsUsedThisThrow === 0) {
-        const top = G.availableHands(run)[0];
+      {
+        // Hand wird aus den gehaltenen Würfeln gebildet: genau die Würfel der besten erlaubten Hand halten
+        const top = G.throwHands(run).find((h) => h.allowed);
         run.round.rolled.forEach((r, i) => {
-          if (top.dice.includes(i) !== !!r.held && !r.shackled) G.toggleHold(run, i);
+          if (top && top.dice.includes(i) !== !!r.held) G.toggleHold(run, i);
         });
-        if (run.round.rolled.some((r) => !r.held)) return G.reroll(run);
+        if (run.round.rerollsLeft > 0 && run.round.rerollsUsedThisThrow === 0 && run.round.rolled.some((r) => !r.held || r.shackled)) return G.reroll(run);
       }
       return G.scoreThrow(run);
     case 'cashout':
@@ -100,6 +101,7 @@ test('Sieg in Einsatz 8 und Endlos', () => {
   run.blinds[2].target = 1;
   G.startBlind(run);
   G.beginThrow(run);
+  run.round.rolled.forEach((r, i) => G.toggleHold(run, i));
   const res = G.scoreThrow(run);
   assert.ok(res.events.some((e) => e.type === 'runWon'));
   assert.equal(run.phase, 'won');

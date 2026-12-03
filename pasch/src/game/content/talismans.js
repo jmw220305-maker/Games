@@ -241,8 +241,8 @@ const T = [
   },
   {
     id: 'sticky', name: 'Klebrige Finger', rarity: 'uncommon', price: 6, glyph: '⌇', hue: 310,
-    desc: 'Gehaltene Würfel geben +25 Punkte, wenn sie werten.',
-    onDie: (ctx, d) => (d.held ? [chips(25)] : null),
+    desc: '+30 Punkte je gehaltenem Würfel, der nicht zum Muster gehört.',
+    onHand: (ctx) => (ctx.heldNotScoring && ctx.heldNotScoring.length ? [chips(30 * ctx.heldNotScoring.length)] : null),
   },
   {
     id: 'crown', name: 'Bröckelnde Krone', rarity: 'uncommon', price: 7, glyph: '♛', hue: 48, init: { x: 3 },

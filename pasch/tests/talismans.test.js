@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as G from '../src/game/index.js';
-import { roundRun, giveTalisman, setRolled } from './helpers.js';
+import { roundRun, giveTalisman, setRolled, scoreAll } from './helpers.js';
 
 const SCENARIOS = [
   { values: [1, 1, 3, 4, 6] },
@@ -34,7 +34,6 @@ test('Sammeltest: jeder Talisman wertet in mehreren Würfen ohne Fehler und lös
     for (const sc of SCENARIOS) {
       const run = roundRun({ talismans: [id, 'cup'], values: sc.values, marks: sc.marks, prep: sc.prep });
       run.money = 30;
-      G.toggleHold(run, 0);
       const hands = G.availableHands(run);
       for (const h of hands) {
         const pv = G.previewScore(run, h.handId);
@@ -44,6 +43,7 @@ test('Sammeltest: jeder Talisman wertet in mehreren Würfen ohne Fehler und lös
       const res = G.scoreThrow(run);
       assert.ok(res.ok, `${id}: ${res.reason}`);
       assert.ok(Number.isFinite(res.result.total));
+      if (res.result.steps.some((s) => s.source.kind === 'talisman' && s.source.index === 0)) fired++;
       // describe liefert Text
       const t = run.talismans.find((x) => x.id === id);
       if (t) assert.ok(G.describeTalisman(t, run).length > 5);
@@ -108,7 +108,7 @@ test('Bedingungen einzelner gewöhnlicher Talismane', () => {
 
 test('Geduld, Erster Wurf, Uhrwerk, Würfelgeist, Rabatt hängen an Nachwürfen', () => {
   const run = roundRun({ talismans: ['patience', 'first_throw', 'clockwork', 'spirit', 'rebate'], target: 1e9 });
-  setRolled(run, [6, 6, 1, 2, 3]);
+  setRolled(run, [6, 6, 1, 2, 3], [], [0, 1]);
   let pv = G.previewScore(run, 'pair');
   const by = (i) => pv.steps.filter((s) => s.source.kind === 'talisman' && s.source.index === i);
   assert.equal(by(0)[0].amount, 4 * run.round.rerollsLeft);
@@ -156,10 +156,14 @@ test('Echokammer, Kettenreaktion, Unendlichkeit, Klebrige Finger, Goldrausch, Cr
   run = roundRun({ talismans: ['infinity'], values: [6, 6, 1, 2, 3] });
   res = G.scoreThrow(run, 'pair');
   assert.equal(res.result.steps.filter((s) => s.type === 'retrigger').length, 5);
+  // Klebrige Finger: +30 Punkte je gehaltenem Würfel, der nicht zum Muster gehört
   run = roundRun({ talismans: ['sticky'], values: [6, 6, 1, 2, 3] });
-  G.toggleHold(run, 0);
   res = G.scoreThrow(run, 'pair');
-  assert.equal(res.result.steps.filter((s) => s.source.kind === 'talisman').length, 1);
+  let tst = res.result.steps.filter((s) => s.source.kind === 'talisman');
+  assert.deepEqual(tst.map((s) => [s.type, s.amount]), [['chips', 90]]);
+  run = roundRun({ talismans: ['sticky'], values: [6, 6, 1, 2, 3], held: [0, 1] });
+  res = G.scoreThrow(run, 'pair');
+  assert.equal(res.result.steps.filter((s) => s.source.kind === 'talisman').length, 0);
   run = roundRun({ talismans: ['gold_rush', 'croupier'], values: [6, 6, 1, 2, 3], marks: ['gold'] });
   const m0 = run.money;
   res = G.scoreThrow(run, 'pair');
@@ -224,12 +228,12 @@ test('Sparstrumpf zahlt in der Abrechnung', () => {
 test('Zweiter Atem gibt einmal einen weiteren Wurf', () => {
   const run = roundRun({ talismans: ['second_wind'], target: 1e9 });
   run.round.throwsLeft = 1;
-  let res = G.scoreThrow(run);
+  let res = scoreAll(run);
   assert.ok(res.events.some((e) => e.type === 'extraThrow'));
   assert.equal(run.round.throwsLeft, 1);
   assert.equal(run.phase, 'round');
   G.beginThrow(run);
-  res = G.scoreThrow(run);
+  res = scoreAll(run);
   assert.equal(run.phase, 'lost');
 });
 
