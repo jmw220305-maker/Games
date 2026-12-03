@@ -24,11 +24,11 @@ export function faceTile(face, die, { size = 46, hidden = false, value } = {}) {
   let cls = mark ? `mk-${mark}` : '';
   let inner = '';
   if (hidden) { cls = 'is-hidden'; inner = '<span class="die-glyph die-q">?</span>'; }
-  else if (mark === 'stone') { cls += ' is-stone'; inner = '<span class="die-stone-specks"></span>'; }
   else if (mark === 'star') { inner = `<span class="die-glyph die-star">✦</span>${v > 0 ? `<span class="die-corner">${v}</span>` : ''}`; }
   else if (v <= 0) { cls += ' is-blank'; inner = '<span class="die-scratch"></span>'; }
   else if (sides !== 6 || v > 6) inner = `<span class="die-glyph die-num">${v}</span>`;
   else inner = PIPS[v].map(([x, y]) => `<i class="pip" style="left:${P[x]}%;top:${P[y]}%"></i>`).join('');
+  if (!hidden && mark === 'stone') { cls += ' is-stone'; inner = '<span class="die-stone-specks"></span>' + inner; }
   if (!hidden && mark === 'clover') inner += '<span class="die-corner die-clover">♣</span>';
   const el = h(`div.die.nf${die.material ? `.die--m-${die.material}` : ''}`, { vars: { 'die-size': `${size}px` } });
   el.innerHTML = `<div class="die-face ${cls}"><div class="die-face-in">${inner}</div></div>`;

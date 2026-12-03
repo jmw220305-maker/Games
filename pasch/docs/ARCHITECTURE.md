@@ -63,7 +63,8 @@ Face  = { v: int /*0 = leer*/, mark: null|'gold'|'ruby'|'azure'|'star'|'echo'|'g
 Die   = { id: string, sides: 4|6|8, faces: Face[], material: null|'lead'|'bone'|'prism'|'crystal'|'phantom',
           src?: uid /* Würfel gehört zu einem Talisman (Sechster Sinn) – zählt nicht gegen das Limit */ }
 Rolled = { dieId, faceIndex, v /* Logikwert inkl. Stupser – bei hidden NICHT anzeigen ("?") */, hidden: bool,
-           held: bool, shackled: bool /*Fessel: nicht haltbar*/, nudged: int /*Summe der Stupser*/,
+           held: bool /*gehalten = Teil der Handbildung*/, shackled: bool /*Fessel: bleibt beim Nachwurf nicht liegen*/,
+           nudged: int /*Summe der Stupser*/,
            kept?: bool /*war bei mindestens einem Nachwurf dieses Wurfs gehalten (Sitzfleisch)*/ }
 Talisman = { uid: string, id: string, state: {} /*z.B. {n:3} für skalierende*/, disabled: bool /*Dieb*/ }
 Consumable = { uid, id }
@@ -103,7 +104,8 @@ Offer = { kind:'talisman'|'consumable'|'pack'|'voucher'|'die', id, price, basePr
 ```
 Würfel-Reihenfolge in der Schale = `run.dice`-Reihenfolge = `round.rolled`-Reihenfolge (Index `i` überall gleich).
 Wächter-Effekte im Rolled-State: **Nebel/Finsternis** → `hidden:true` (Werte zählen für Hände trotzdem; UI zeigt „?“,
-`roll`-Events liefern dafür `null`), **Fessel** → `shackled:true` (toggleHold lehnt ab), **Wender** → `flip`-Event
+`roll`-Events liefern dafür `null`), **Fessel** → `shackled:true` (halten erlaubt, `reroll` würfelt ihn trotzdem
+und setzt `held=false`), **Wender** → `flip`-Event
 nach dem Nachwurf, **Dieb** → `talisman.disabled:true` für die Partie.
 
 ### Inhaltsdefinitionen (`content/*.js`)
@@ -133,7 +135,9 @@ export const TALISMANS = { snake_eye: {
   badge(t) -> string|null                    // kurzer Kartentext für Zähler/Ladungen (belt.js nutzt ihn vor dem Fallback)
 }}
 ```
-Wertungs-Kontext `ctx` (scoring.js): `run, round, handId, rank, level, scoring, values, rolled, sumAll, modeValue,
+Wertungs-Kontext `ctx` (scoring.js): `run, round, handId, rank, level, scoring` (= Muster-Würfel), `values` (Belegung
+aller Würfel; Sterne außerhalb der gehaltenen Würfel mit ihrer aufgedruckten Zahl), `held` (gehaltene Indizes),
+`heldNotScoring` (gehalten, aber nicht im Muster – Klebrige Finger), `rolled, sumAll, modeValue,
 highestScoringIndex, rerollsLeft, rerollsUsedThisThrow, throwsUsed, throwsLeft` (vor dem Abzug; 1 = letzter Wurf),
 `warden, contains(h), steps` (bisherige Schritte, nur lesen), `currentIndex` (Talisman-Index des laufenden Hooks),
 `unlucky` (Klee ohne Glück), in `onScored` zusätzlich `shattered` und `total`. `d` enthält zusätzlich `kept`.
@@ -183,15 +187,25 @@ skipBlind(run)                     // kleine/große Partie überspringen → Mar
                                    //   Beutel-Marken öffnen sofort (phase 'pack', danach zurück zu 'blinds')
 rerollWarden(run)                  // Privileg v_ban, 1× pro Einsatz, phase 'blinds'
 beginThrow(run)                    // Wurf beginnen: alle Würfel werfen. events [{type:'roll', dice:[i...], results:[v|null]}]
-toggleHold(run, i)                 // i = Index in round.rolled; events [{type:'hold'|'unhold', die:i}]
-reroll(run)                        // Nachwurf; events [{type:'roll',…}, ggf. money (Zöllner/Rabatt), talismanGrow, flip]
-availableHands(run) -> [{ handId, name, rank, dice:[i...] /*Hand*/, scoring:[i...] /*+ Stein*/, values:int[]
-                          /*Belegung inkl. Wild*/, base:{chips, mult} /*inkl. Stufe + Kälte*/, level, allowed:bool,
-                          reason:string|null, secret:bool, hidden:bool /*verdeckte Würfel beteiligt*/ }]  // ranghöchste zuerst
-mustFizzle(run) -> bool            // keine erlaubte Hand → nur Fehlwurf möglich (scoreThrow ohne handId)
-previewHand(run, handId?) -> { handId, name, chips, mult, dice /*wertende*/, level, allowed } | null
-previewScore(run, handId?) -> ScoreResult-artig (auf Kopie; verrät Zufall – nur Bot/Debug)
-scoreThrow(run, handId?) -> { ok, result: ScoreResult, events }  // wertet; prüft Sieg/Niederlage/Zweiter Atem
+toggleHold(run, i)                 // i = Index in round.rolled; events [{type:'hold'|'unhold', die:i}] – Halten bildet die Hand
+reroll(run)                        // Nachwurf (alle nicht gehaltenen + gefesselte); events [{type:'roll',…}, ggf. money
+                                   //   (Zöllner/Rabatt), talismanGrow, flip]
+// ---- Hand = Muster der GEHALTENEN Würfel (keine Handwahl; nur Muster-Würfel werten) ----
+heldHand(run) -> null /*nichts gehalten*/ | { handId|null /*null: gehaltene Würfel zeigen keine Augen*/, name, rank,
+                   level, base:{chips, mult} /*inkl. Stufe + Kälte*/, dice:[i] /*Muster = wertende Würfel*/, scoring,
+                   values, held:[i], heldNotScoring:[i] /*gehalten, zählt nicht*/, allowed, reason, blocked /*beste,
+                   aber verbotene Hand (Echo/Fixierung) → es zählt die beste erlaubte enthaltene*/, fizzle, hidden }
+availableHands(run) -> [{ handId, name, rank, dice:[i...] /*Muster*/, scoring /*= dice*/, values:int[] /*Belegung
+                          inkl. Wild*/, base, level, allowed:bool, reason:string|null, secret:bool, hidden:bool }]
+                                   // alle Hände der gehaltenen Würfel, ranghöchste zuerst; ohne gehaltene Würfel []
+throwHands(run) -> [...]           // dieselben Einträge für den GANZEN Wurf (alle Würfel) – Bot/Debug/Fehlwurf-Regel
+mustFizzle(run) -> bool            // im ganzen Wurf keine erlaubte Hand → nur Fehlwurf (scoreThrow, egal was gehalten ist)
+previewHand(run) -> { handId, name, chips, mult, dice, heldNotScoring, level, allowed, reason } | null  // = heldHand kompakt
+previewScore(run, handId?) -> ScoreResult-artig (auf Kopie; verrät Zufall – nur Bot/Debug). Ohne handId: Hand der
+                                   //   gehaltenen Würfel; mit handId: diese Hand aus dem ganzen Wurf, als wären genau ihre Würfel gehalten
+scoreThrow(run, handId?) -> { ok, result: ScoreResult, events }  // wertet heldHand (mit handId: diese in den gehaltenen
+                                   //   Würfeln enthaltene Hand); ohne gehaltene Hand ok:false „Halte Würfel, um eine Hand zu
+                                   //   bilden“ – außer mustFizzle → Fehlwurf. Prüft Sieg/Niederlage/Zweiter Atem
 previewCashOut(run) -> [{label, amount, kind}] | null
 cashOut(run) -> { ok, events, breakdown:[{label, amount, kind:'reward'|'throws'|'interest'|'talisman'|'tag'}], total }
                                    // 'cashout' → 'shop' (Laden wird aufgebaut, Laden-Marken eingelöst)
@@ -224,7 +238,7 @@ anteBase(ante), blindTarget(run, kind, wardenId), interest(run), priceFor(run, b
 ```js
 ScoreResult = {
   handId, handName, level, total, chips, mult /*Endwerte*/, scoreBefore, scoreAfter, target, cleared: bool,
-  dice: [i...] /*wertende Würfel*/, money /*in der Wertung verdient*/, fizzle: bool /*Fehlwurf: total 0*/,
+  dice: [i...] /*wertende Würfel = Muster der gehaltenen Würfel*/, money /*in der Wertung verdient*/, fizzle: bool /*Fehlwurf: total 0*/,
   steps: Step[],   // in exakt der Reihenfolge, in der sie animiert werden
 }
 Step = {
@@ -266,7 +280,9 @@ export function handBase(handId, level) -> {chips, mult}
 export function contains(handId, otherId) -> bool  // Enthaltensein-Relation für Talismane und Fixierung
 ```
 `smallrun` ⊂ `bigrun` ⊂ `skyladder`; `pair` ⊂ `twopair` ⊂ `fullhouse`; `pair` ⊂ `triple` ⊂ `fullhouse`;
-`triple` ⊂ `quad` ⊂ `pasch` ⊂ `sixer`. `parity` steht für sich. `scatter` ist immer verfügbar.
+`triple` ⊂ `quad` ⊂ `pasch` ⊂ `sixer`. `parity` steht für sich. `scatter` liegt, sobald ein gehaltener Würfel Augen
+zeigt (ohne Würfel nur, wenn im ganzen Wurf kein Würfel Augen zeigt). `scoring.js`: `handsFor(run, mask)` erkennt Hände
+auf einer Würfel-Teilmenge (`handsInHeld` = gehaltene, `handsInThrow` = alle), `heldHand(run)`, `throwMustFizzle(run)`.
 
 ### Meta (`game/meta.js`, rein; als `G.meta`)
 ```js
@@ -415,16 +431,28 @@ fliegenden Münzen) → `shop` (↔ `pack`) → `blinds` … → `gameover` (Sie
 │ Ergebnis     │                                                  │
 │ ┌──────────┐ │           ⬛ Filz-Schale mit Würfeln ⬛            │
 │ │HANDNAME  │ │       🎲   🎲   🎲   🎲   🎲   (gehalten = höher)  │
-│ │PUNKTE×MUL│ │                                                  │
-│ └──────────┘ │   Handwahl: [Paar ▸ Drilling ▸ Full House]       │
+│ │PUNKTE×MUL│ │     ZÄHLT ZÄHLT     ZÄHLT NICHT                  │
+│ └──────────┘ │      └──┬──┘  [ Paar · 2 Würfel ]                 │
 │ Würfe  Nachw.│   [ NACHWÜRFELN (2) ]      [ WERTEN ]            │
 │ $ Geld       │                                                  │
 │ Einsatz 3/8  │                 Handtabelle (Info)               │
 └──────────────┴──────────────────────────────────────────────────┘
 ```
 - Ein Wurf startet automatisch („Wurf beginnen“ Knopf + Leertaste; Option „automatisch werfen“).
-- Würfel: Klick/Tippen oder Tasten 1–7 = halten. Leertaste/R = nachwürfeln, Enter = werten.
-- Handwahl als Chips unter der Schale; Live-Vorschau Basis-Punkte × Multi im Scorebox.
+- Würfel: Klick/Tippen oder Tasten 1–7 = halten. Leertaste/R = nachwürfeln, Enter = werten. Ein Würfel mit
+  Tastatur-Fokus (Tab) hält mit Enter/Leertaste; nach einem Zeiger-Klick gibt er den Fokus wieder ab.
+- **Halten bildet die Hand** (keine Handwahl-Chips): nach jedem Halten/Loslassen `G.heldHand(run)` → Scorebox
+  (Name, Stufe, Basis Punkte × Multi; juice + `card_flip`/`card_pick` beim Wechsel, ohne Hand „Halte Würfel“),
+  Würfel-Klassen `.die--pattern` (Leuchtrand in Handfarbe `--pat-hue`, Label „ZÄHLT“), `.die--pattern-bad`
+  (Wächter verbietet), `.die--nocount` (gehalten, nicht im Muster: gedimmt, gestrichelt, „ZÄHLT NICHT“) und die
+  Muster-Leiste `.pat-bar` unter der Schale (Klammer `.pat-bracket` mit Zacken unter den Muster-Würfeln, Handname
+  `.pat-label`, sonst Hinweis `.pat-info`). „Werten“ ist gesperrt (Grund als Toast), bis eine erlaubte Hand
+  gehalten ist (`.btn--ready` pulsiert, wenn bereit); Fehlwurf wie gehabt.
+- Würfel-Tooltip (`components/dietip.js`, an jeden Würfel per `attachTooltip(…, {keepOnPress:true})`): Hover bzw.
+  Langdruck 350 ms (kurzes Tippen hält weiter): Fläche (Augen / „?“ / leer), Prägung + Wirkung, Material + Wirkung,
+  Form mit allen Flächen, Zustände (gehalten, gefesselt, geschwächt durch Bleiernen/Groll, gestupst, verdeckt),
+  Muster-Status („✓ zählt für Paar“ / „Gehalten, zählt aber nicht“). Nicht während Wurf/Wertung; nach dem Halten
+  aktualisiert `refreshTooltip(el)` den offenen Tooltip.
 - Würfel-Inspektor (`components/inspector.js`): zeigt alle Würfel als Netz (alle Flächen) – Ziel für Werkzeuge,
   auch als reine Ansicht („Deine Würfel“).
 - Talismane: Karten mit `glyph` + Farbe aus `hue`, Seltenheitsrand, Tooltip mit `describe()`, Drag & Drop zum

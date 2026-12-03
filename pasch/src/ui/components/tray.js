@@ -51,10 +51,16 @@ export function createTray(container, opts = {}) {
     const dEl = ev.target.closest && ev.target.closest('.die');
     if (!dEl || !interactive || !clickFn) return;
     ev.preventDefault();
+    ev.stopPropagation(); // Tastatur-Fokus auf einem Würfel: Enter/Leertaste halten nur (nicht zusätzlich werten/nachwürfeln)
     clickFn(Number(dEl.dataset.index), ev);
   }
   row.addEventListener('click', onClick);
   row.addEventListener('keydown', onKey);
+  // nach Zeiger-Klick den Fokus abgeben, damit Enter/Leertaste danach wieder werten/nachwürfeln
+  row.addEventListener('pointerup', (ev) => {
+    const dEl = ev.target.closest && ev.target.closest('.die');
+    if (dEl) setTimeout(() => { if (document.activeElement === dEl) dEl.blur(); }, 0);
+  });
 
   /**
    * Würfel setzen. dice: Die[]. Optional rolled: Rolled[] (zeigt Werte sofort, inkl. held/hidden).

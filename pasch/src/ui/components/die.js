@@ -56,10 +56,7 @@ function faceHTML(face, sides, hidden) {
   const mark = face && face.mark ? face.mark : null;
   let cls = mark ? `mk-${mark}` : '';
   let html = '';
-  if (mark === 'stone') {
-    cls += ' is-stone';
-    html = '<span class="die-stone-specks"></span>';
-  } else if (mark === 'star') {
+  if (mark === 'star') {
     cls += ' is-star';
     html = '<span class="die-glyph die-star">✦</span>';
     if (v > 0) html += `<span class="die-corner">${v}</span>`;
@@ -72,6 +69,8 @@ function faceHTML(face, sides, hidden) {
   } else {
     html = PIPS[v].map(([x, y]) => `<i class="pip" style="left:${P[x]}%;top:${P[y]}%"></i>`).join('');
   }
+  // Stein: Steinoptik MIT Augen (die Fläche behält ihre Augenzahl)
+  if (mark === 'stone') { cls += ' is-stone'; html = '<span class="die-stone-specks"></span>' + html; }
   if (mark === 'clover') html += '<span class="die-corner die-clover">♣</span>';
   if (mark === 'gold' || mark === 'star' || mark === 'glass') html += '<span class="die-sheen"></span>';
   return { cls, html };
@@ -199,7 +198,7 @@ export function createDie(dieData, opts = {}) {
   function paintDisplay(v, fi, isHidden, frontSide) {
     // Anzeige-Wert v (inkl. Stupser) kann von der Fläche abweichen → Kopie der Fläche mit v
     const faces = data.faces || [];
-    if (fi >= 0 && faces[fi] && v != null && faces[fi].v !== v && faces[fi].mark !== 'stone') {
+    if (fi >= 0 && faces[fi] && v != null && faces[fi].v !== v) {
       const { cls, html } = faceHTML({ v, mark: faces[fi].mark }, sizeOf(), isHidden);
       faceEls[frontSide].className = `die-face s${frontSide} ${cls}`;
       inEls[frontSide].innerHTML = html;

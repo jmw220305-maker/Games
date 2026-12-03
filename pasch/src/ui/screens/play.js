@@ -1,6 +1,6 @@
 // Spiel-Bildschirm (Phase 'round'): Schale, Halten bildet die Hand (Live-Anzeige + Muster-Markierung),
 // Wurf beginnen / Nachwürfeln / Werten, Würfel-Tooltips.
-import { h } from '../dom.js';
+import { h, hoverCapable } from '../dom.js';
 import * as G from '../../game/index.js';
 import { createTray } from '../components/tray.js';
 import { button } from '../components/button.js';
@@ -150,17 +150,17 @@ export function createPlay(app) {
     const wasLabel = patLabel.textContent;
     if (hh && hh.handId) {
       patLabel.innerHTML = '';
-      patLabel.append(h('span.pl-name', hh.name), h('span.pl-n', hh.dice.length === 1 ? '1 Würfel' : `${hh.dice.length} Würfel`));
-      if (pulse || wasLabel === '') popIn(patLabel, 220);
+      const pill = h('div.pl-pill', h('span.pl-name', ok ? hh.name : `✕ ${hh.name}`), h('span.pl-n', !ok ? 'verboten' : hh.dice.length === 1 ? '1 Würfel' : `${hh.dice.length} Würfel`));
+      patLabel.append(pill);
+      if (pulse || wasLabel === '') popIn(pill, 240);
     } else patLabel.textContent = '';
     let info = '';
     if (!round() || !round().rolled) info = '';
     else if (fz) info = '<b class="kw kw-bad">Keine erlaubte Hand im Wurf</b> – nur ein Fehlwurf ist möglich.';
-    else if (!hh) info = `${HOLD_HINT} – tippe sie an (Tasten <b>1–7</b>).`;
+    else if (!hh) info = hoverCapable() ? `${HOLD_HINT}: anklicken oder Tasten <b>1–7</b>.` : 'Tippe Würfel an, um sie zu halten – sie bilden deine Hand.';
     else if (!hh.handId) info = `<b class="kw kw-bad">${hh.reason}</b>`;
     else if (!ok) info = `<b class="kw kw-bad">${hh.reason || 'Nicht erlaubt'}</b> – halte andere Würfel.`;
     else if (hh.blocked) info = `<span class="kw-bad">${G.HANDS[hh.blocked].name} ist verboten</span> – es zählt ${hh.name}.`;
-    else if (hh.heldNotScoring.length) info = `<span class="pi-dim">${hh.heldNotScoring.length === 1 ? '1 gehaltener Würfel zählt' : `${hh.heldNotScoring.length} gehaltene Würfel zählen`} nicht</span>`;
     patInfo.innerHTML = info;
     placePattern();
   }
@@ -264,7 +264,7 @@ export function createPlay(app) {
     }
     app.afterAction(res.events.filter((e) => e.type !== 'roll' && e.type !== 'flip'), { tickMoney: true });
     busy = false;
-    afterRoll(true);
+    afterRoll(false);
   }
 
   function topOf(i) {

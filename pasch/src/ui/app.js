@@ -283,7 +283,7 @@ export function createApp(root, opts = {}) {
         h('span.ht-base', h('b.kw-chips', fmt(r.chips)), ' × ', h('b.kw-mult', String(r.mult))),
         h('span.ht-plays', `${r.plays}×`)));
     }
-    openModal({ title: 'Handtabelle', sub: 'Sternbilder erhöhen die Stufe einer Hand.', content: t, cls: 'modal-panel--table', buttons: [{ label: 'Schließen', kind: 'plain', onClick: (m) => m.close() }] });
+    openModal({ title: 'Handtabelle', sub: 'Halte die Würfel deiner Hand und werte sie – nur die Würfel des Musters zählen. Sternbilder erhöhen die Stufe einer Hand.', content: t, cls: 'modal-panel--table', buttons: [{ label: 'Schließen', kind: 'plain', onClick: (m) => m.close() }] });
   };
 
   app.pause = () => {
@@ -296,7 +296,7 @@ export function createApp(root, opts = {}) {
       button('Einstellungen', { kind: 'plain', icon: '⚙', onClick: () => { m.close(); app.showSettings(); } }),
       button('Zum Titel', { kind: 'plain', icon: '⌂', sub: 'Lauf wird gespeichert', onClick: () => { m.close(); app.showTitle(); } }));
     const info = run ? h('div.pause-info', { html: `${G.CUPS[run.cup].name} · Stufe ${run.stake} · Startwert <b>${run.seed}</b>` }) : null;
-    const help = h('div.pause-help', { html: 'Leertaste: Wurf beginnen / nachwürfeln · 1–7: halten · ←/→: Hand wählen · Enter: werten · Esc: Pause' });
+    const help = h('div.pause-help', { html: 'Leertaste: Wurf beginnen / nachwürfeln · 1–7: halten (gehaltene Würfel bilden die Hand) · Enter: werten · Esc: Pause' });
     const m = openModal({ title: 'Pause', content: h('div', list, info, help), cls: 'modal-panel--pause' });
   };
 

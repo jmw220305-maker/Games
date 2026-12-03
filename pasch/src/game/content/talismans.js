@@ -276,13 +276,14 @@ const T = [
   },
   {
     id: 'spirit', name: 'Würfelgeist', rarity: 'uncommon', price: 6, glyph: '∿', hue: 255, init: { n: 0 },
-    desc: 'Gewinnt dauerhaft +1 Multi je benutztem Nachwurf.',
+    desc: 'Gewinnt dauerhaft +1 Multi je benutztem Nachwurf (höchstens +12 Multi).',
     onReroll: (run, t) => {
+      if ((t.state.n || 0) >= 12) return [];
       t.state.n = (t.state.n || 0) + 1;
       return [{ type: 'talismanGrow', uid: t.uid, text: `+${t.state.n} Multi` }];
     },
     onHand: (ctx, t) => (t.state.n > 0 ? [mult(t.state.n)] : null),
-    describe: (t) => `Gewinnt dauerhaft +1 Multi je benutztem Nachwurf (derzeit +${t.state.n || 0} Multi).`,
+    describe: (t) => `Gewinnt dauerhaft +1 Multi je benutztem Nachwurf, höchstens +12 (derzeit +${t.state.n || 0} Multi).`,
   },
 
   // ---------- selten ----------

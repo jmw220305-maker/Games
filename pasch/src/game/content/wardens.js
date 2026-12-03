@@ -18,7 +18,7 @@ const W = [
   { id: 'toll', name: 'Der Zöllner', minAnte: 1, glyph: '⊖', hue: 50, toll: true,
     desc: '−$1 je Nachwurf.' },
   { id: 'shackle', name: 'Die Fessel', minAnte: 1, glyph: '⊗', hue: 20, shackle: true,
-    desc: 'In jedem Wurf ist ein zufälliger Würfel gefesselt: er kann nicht gehalten werden.' },
+    desc: 'In jedem Wurf ist ein zufälliger Würfel gefesselt: er bleibt beim Nachwürfeln nie liegen (halten nur zum Werten).' },
   { id: 'turner', name: 'Der Wender', minAnte: 2, glyph: '⇵', hue: 140, turner: true,
     desc: 'Nach jedem Nachwurf dreht ein zufälliger Würfel auf die Gegenseite.' },
   { id: 'wall', name: 'Die Mauer', minAnte: 2, glyph: '▙', hue: 10, targetMul: 4,

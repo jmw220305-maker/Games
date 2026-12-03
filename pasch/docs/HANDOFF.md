@@ -31,8 +31,11 @@
   `serializeRun`, `loadRun`, `isOver`, `validateTarget`, `anteBase`, `blindTarget`. `previewScore` NUR Bot/Debug.
 - Index i gleich in `run.dice` und `round.rolled`. Nach dem Werten `round.rolled = null` → nächster Wurf braucht `beginThrow`.
 - Phasen: blinds → round → cashout → shop ⇄ pack → blinds …; Sieg in Einsatz 8 → 'won'; `continueEndless` → cashout.
-- `availableHands` Einträge: handId, name, rank, dice, scoring, values, base{chips,mult}, level, allowed, reason, secret, hidden.
-- Fehlwurf: `mustFizzle(run)` true → `scoreThrow(run)` wertet 0 Punkte (`result.fizzle`), kostet Wurf.
+- **Halten bildet die Hand**: `heldHand(run)` → Hand der gehaltenen Würfel (beste erlaubte), `dice` = Muster = einzige
+  wertende Würfel, `heldNotScoring` = gehalten, zählt nicht; null ohne gehaltene Würfel. `availableHands` = Hände der
+  gehaltenen Würfel, `throwHands` = Hände des ganzen Wurfs (Bot). `scoreThrow(run)` ohne gehaltene Hand → ok:false.
+- Fehlwurf: `mustFizzle(run)` (ganzer Wurf ohne erlaubte Hand) true → `scoreThrow(run)` wertet 0 Punkte (`result.fizzle`), kostet Wurf.
+- Stein: Fläche behält ihre Augen, +50 Punkte nur im Muster. Fessel: halten erlaubt, Nachwurf würfelt ihn trotzdem.
 - Nebel/Finsternis: `hidden:true` (roll-Events liefern null für versteckte Werte, UI zeigt „?“); Fessel: `shackled:true`;
   Wender: `flip`-Event nach Nachwurf; Dieb: `talisman.disabled`.
 - Werkzeug-Ziele: face `{die,face[,value]}` · faces `{faces:[{die,face},…]}` (Spiegel: 2, gleicher Würfel, erste = Vorlage) ·
@@ -52,7 +55,9 @@
   unteren Rand nicht flackern/Klicks verlieren.
 - Neuer Sound `tension` (Anstieg + Herzschlag): letzter Wurf der Partie (Banner „Letzter Wurf!“, Schale pulsiert rot,
   `.play--last`) und Nachwurf mit nur 1–2 offenen Würfeln (`tray.roll(..., {forceSuspense})`).
-- Halten: zusätzlich leises `dice_clack` + juice. Neue Hand-Chips ploppen auf; bessere Hand → Scorebox-Pop.
+- Halten: zusätzlich leises `dice_clack` + juice. Hand-Wechsel → Scorebox-Pop + `card_flip` (besser) / `card_pick`;
+  Muster-Leiste `.pat-bar` (Klammer + Handname) unter der Schale, Würfel `.die--pattern` / `.die--nocount`.
+- Würfel-Tooltip: `components/dietip.js` (`attachTooltip(..., {keepOnPress:true})`, `refreshTooltip(el)` nach dem Halten).
 - Partie-Sieg (Einsatz 8): Feuerwerk/Goldblitz im Spiel-Bildschirm (`app.wonFanfare`, Spielende spielt die Fanfare
   nicht doppelt). Niederlage: Hitstop, roter Blitz, Würfel „tot“, Welt entsättigt (`.fx-defeat`), ~1,5 s.
 - Querformat-Handy (`landscape and max-height:500px`): eigener kompakter Block am Ende von `style.css`; der

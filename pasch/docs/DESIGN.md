@@ -31,13 +31,23 @@ Start: **$4**, 5 normale W6, 5 Talismanplätze, 2 Verbrauchsplätze.
 ### Eine Partie
 - Der Spieler hat **4 Würfe** und einen gemeinsamen Vorrat von **3 Nachwürfen** pro Partie.
 - **Wurf beginnen**: alle Würfel der Schale werden geworfen (kostenlos).
-- Danach beliebig oft: Würfel **halten** (Klick / Taste 1–7, kostenlos) und **nachwürfeln** (kostet 1 Nachwurf,
-  wirft alle nicht gehaltenen Würfel neu).
-- **Werten**: Der Spieler wählt eine der möglichen Hände (Standard: die ranghöchste erlaubte) und wertet. Das kostet
-  1 Wurf. Punkte werden zum Partie-Ergebnis addiert. Gehaltene Würfel werden danach freigegeben; der nächste Wurf
-  beginnt wieder mit „Wurf beginnen“.
-- **Fehlwurf**: Verbietet ein Wächter (Echo, Fixierung) jede vorliegende Hand, kann nur ein Fehlwurf gewertet werden
-  (0 Punkte, kostet 1 Wurf) – so bleibt der Spieler nie stecken.
+- Danach beliebig oft: Würfel **halten** (Klick / Tippen / Taste 1–7, kostenlos) und **nachwürfeln** (kostet
+  1 Nachwurf, wirft alle nicht gehaltenen Würfel neu).
+- **Halten = Hand bilden**: Es gibt keine Handwahl. Die Hand entsteht aus den **gehaltenen** Würfeln: nach jedem
+  Halten/Loslassen wird die beste (erlaubte) Hand der gehaltenen Würfel live erkannt und angezeigt (Scorebox: Name,
+  Stufe, Basis Punkte × Multi; Schale: Muster-Würfel leuchten in der Farbe der Hand, eine Klammer mit dem Handnamen
+  verbindet sie; gehaltene Würfel außerhalb des Musters sind gedimmt/gestrichelt und als „zählt nicht“ markiert).
+  Wer weniger Würfel hält, bekommt eine kleinere Hand (z. B. nur das Paar aus einem Full House).
+- **Werten** wertet die Hand der gehaltenen Würfel und kostet 1 Wurf. Es ist nur möglich, wenn mindestens ein
+  gehaltener Würfel eine Hand bildet (1 Würfel = Streuung); sonst ist der Knopf gesperrt („Halte Würfel, um eine
+  Hand zu bilden“). Punkte werden zum Partie-Ergebnis addiert. Gehaltene Würfel werden danach freigegeben; der
+  nächste Wurf beginnt wieder mit „Wurf beginnen“.
+- **Wächter Echo/Fixierung**: Ist die beste Hand der gehaltenen Würfel verboten, zählt die beste *erlaubte* darin
+  enthaltene Hand (Hinweis „… ist verboten – es zählt …“). Bilden die gehaltenen Würfel gar keine erlaubte Hand,
+  ist Werten gesperrt, solange im ganzen Wurf noch eine erlaubte Hand liegt (andere Würfel halten).
+- **Fehlwurf**: Liegt im ganzen Wurf keine erlaubte Hand (Echo, Fixierung), kann – unabhängig vom Halten – nur ein
+  Fehlwurf gewertet werden (0 Punkte, kostet 1 Wurf); so bleibt der Spieler nie stecken. Zeigt kein einziger Würfel
+  Augen (leere Flächen, Der Bleierne), gilt eine Streuung ohne Würfel (nur Basis).
 - Ergebnis ≥ Ziel → Partie gewonnen (sofort, verbleibende Würfe bringen je $1).
 - Würfe = 0 und Ziel nicht erreicht → Lauf verloren.
 - Nach jeder gewonnenen Partie: **Abrechnung** (Belohnung, +$1 je übrigem Wurf, Zinsen $1 je $5 Vermögen, max. $5)
@@ -60,7 +70,10 @@ Reihenfolge (fest, wird 1:1 animiert):
 4. Ergebnis = Punkte × Multi. Nachwirkungen (Glas zerspringt; Scherbensammler wächst; Zündschnur verliert eine
    Ladung und verglüht ggf.); Geld aus der Wertung wird gutgeschrieben.
 
-Wertende Würfel = die Würfel, die die gewählte Hand bilden. Stein-Flächen werten **immer** mit.
+Wertende Würfel = **ausschließlich** die Würfel, die das erkannte Muster bilden (Paar = genau 2, Zwei Paare = 4,
+Drilling = 3, Streuung = 1 – bei mehreren gehaltenen ohne Muster der höchste, …). Weitere gehaltene Würfel werten
+nicht. Effekte, die nur Werte *aller* Würfel lesen (Augenzähler, Glückssieben, Sammler, Spannweite, Kristallkugel
+„nicht wertende Kristall-Würfel“), bleiben und werten keine Würfel.
 Wiederholungen werden je Würfel gesammelt (Echo-Prägung zuerst, dann Talismane links → rechts); jede erzeugt einen
 „Nochmal!“-Schritt und wiederholt a–d, löst aber selbst keine weiteren Wiederholungen aus. Glas würfelt sein
 Zerspringen erst in den Nachwirkungen (einmal je Fläche). Fließkomma-Multi wird erst am Ende abgerundet.
@@ -71,7 +84,7 @@ Zerspringen erst in den Nachwirkungen (einmal je Fläche). Fließkomma-Multi wir
 
 | ID | Name | Basis | je Stufe | wertende Würfel |
 |---|---|---|---|---|
-| `scatter` | Streuung | 10 × 2 | +20 / +1 | höchster Würfel |
+| `scatter` | Streuung | 10 × 2 | +20 / +1 | 1 Würfel (der höchste gehaltene) |
 | `pair` | Paar | 20 × 3 | +30 / +1 | die 2 |
 | `twopair` | Zwei Paare | 40 × 3 | +40 / +1 | die 4 |
 | `triple` | Drilling | 60 × 4 | +40 / +2 | die 3 |
@@ -89,19 +102,21 @@ Balancing (§14): gegenüber dem ersten Entwurf sind Basis-Punkte und Punkte je 
 (Himmelsleiter unter Sechsling).
 
 Regeln:
-- Eine Hand **enthält** kleinere Hände: Zwei Paare ⊃ Paar; Drilling ⊃ Paar; Full House ⊃ Paar, Zwei Paare, Drilling;
+- Die Hand wird **nur aus den gehaltenen Würfeln** gebildet (beste erlaubte Hand darin, §1). Eine Hand **enthält**
+  kleinere Hände: Zwei Paare ⊃ Paar; Drilling ⊃ Paar; Full House ⊃ Paar, Zwei Paare, Drilling;
   Vierling ⊃ Drilling, Paar; Pasch ⊃ Vierling, Drilling, Paar; Sechsling ⊃ Pasch …; Große Straße ⊃ Kleine Straße;
   Himmelsleiter ⊃ beide Straßen. Gleichklang und Streuung stehen für sich (Vierling enthält *nicht* Zwei Paare,
-  Full House braucht zwei verschiedene Augenzahlen). Erkannt werden die tatsächlich vorliegenden Muster. Der Spieler darf jede enthaltene Hand wählen (z. B. für Wächter
-  „Das Echo“). Talismane wie „Zwillingsglocke (wenn die Hand ein Paar enthält)“ prüfen die *gewählte* Hand auf
-  Enthaltensein.
+  Full House braucht zwei verschiedene Augenzahlen). Erkannt werden die tatsächlich vorliegenden Muster. Eine kleinere
+  Hand bekommt man, indem man weniger Würfel hält; verbietet ein Wächter die beste Hand, zählt automatisch die beste
+  erlaubte enthaltene. Talismane wie „Zwillingsglocke (wenn die Hand ein Paar enthält)“ prüfen die *gewertete* Hand
+  auf Enthaltensein.
 - Mit mehr als 5 Würfeln zählt jeweils die beste Auswahl (Gleichklang: 5 beliebige Würfel gleicher Parität).
-- Leere Flächen (Wert 0) und Stein-Flächen haben keine Augenzahl und bilden keine Hände.
+- Leere Flächen (Wert 0) haben keine Augenzahl und bilden keine Hände. Stein-Flächen behalten ihre Augenzahl.
 - **Stern**-Flächen (wild) zählen als beliebige Augenzahl von 1 bis zur größten Seitenzahl in der Schale (beste Belegung
   je Hand wird gesucht: höchste Augensumme der wertenden Würfel).
 - Bei mehreren Möglichkeiten wird je Hand die höchste Auswahl genommen (z. B. das höhere Paar, die höchste Straße).
-- Geheime Hände erscheinen in der Handtabelle erst, nachdem sie einmal gewertet wurden (wählbar sind sie, sobald sie
-  liegen).
+- Geheime Hände erscheinen in der Handtabelle erst, nachdem sie einmal gewertet wurden (gewertet werden können sie,
+  sobald sie gehalten werden).
 
 ---
 
@@ -124,7 +139,7 @@ Phantom-Würfel zählen nicht gegen das Würfellimit; mehr als 7 Würfel gibt es
 | `star` | Stern | zählt als beliebige Augenzahl (wild); Augen-Punkte = gewählter Wert |
 | `echo` | Echo | Würfel wird 1× wiederholt („Nochmal!“) |
 | `glass` | Glas | ×2 Multi; danach 1/4 Chance: Fläche zerspringt (wird leer, Prägung weg) |
-| `stone` | Stein | +50 Punkte, keine Augenzahl, wertet immer |
+| `stone` | Stein | Fläche behält ihre Augenzahl; +50 Punkte, wenn sie Teil des Musters ist |
 | `clover` | Klee | 1/5: +20 Multi; 1/15: +$20 (unabhängig) |
 
 ### Materialien (ganzer Würfel)
@@ -195,12 +210,14 @@ Balancing-Änderungen gegenüber dem ersten Entwurf sind mit (B) markiert.
 27. `collector` **Sammler** – +3 Multi je verschiedener Augenzahl unter allen Würfeln.
 28. `tally_board` **Kerbbrett** – ×(1 + 0,25·n) Multi; n wächst um 1 pro gewertetem Vierling oder besser.
 29. `gold_rush` **Goldrausch** – Gold-Prägungen geben zusätzlich +$1 und +8 Multi.
-30. `sticky` **Klebrige Finger** – gehaltene Würfel geben +25 Punkte, wenn sie werten. (B, war +15)
+30. `sticky` **Klebrige Finger** – +30 Punkte je gehaltenem Würfel, der *nicht* zum Muster gehört (umdefiniert:
+    „gehaltene Würfel, die werten“ war mit Halten = Hand bilden immer wahr; jetzt lohnt es, Beifang mitzuhalten).
 31. `crown` **Bröckelnde Krone** – ×3 Multi; verliert ×0,25 nach jeder gewonnenen Partie, zerbricht bei ×1.
 32. `tower` **Würfelturm** – +1 Nachwurf pro Partie.
 33. `stamina` **Ausdauer** – +1 Wurf pro Partie.
 34. `modesty` **Bescheidenheit** – ×2 Multi, wenn die gewählte Hand genau „Paar“ ist.
-35. `spirit` **Würfelgeist** – gewinnt dauerhaft +1 Multi je benutztem Nachwurf.
+35. `spirit` **Würfelgeist** – gewinnt dauerhaft +1 Multi je benutztem Nachwurf, höchstens +12 Multi (B, war unbegrenzt;
+    Lift ≈ 1,45–1,65 → 0,9–1,35; „je 2 Nachwürfe“ wurde getestet und war mit Lift 0,6 zu schwach).
 
 **Selten**
 36. `pentagram` **Pentagramm** – ×4 Multi bei Pasch oder Sechsling.
@@ -241,7 +258,8 @@ gewertete Hand. Zahlen mit (B) wurden nach der Bot-Auswertung (§14) angepasst.
 56. `cadence` **Taktgefühl** – +15 Multi, wenn die Hand Gleichklang ist · $5.
 57. `loner` **Einzelgänger** – Bei Streuung: +4 Multi und +Punkte in Höhe der doppelten Augensumme aller Würfel · $4.
 58. `deep_sea` **Tiefsee** – Gewertete Azur-Prägungen geben zusätzlich +30 Punkte und +3 Multi · $4.
-59. `quarry` **Steinbruch** – Gewertete Stein-Flächen geben zusätzlich +40 Punkte und +4 Multi · $4.
+59. `quarry` **Steinbruch** – Stein-Flächen im Muster geben zusätzlich +40 Punkte und +4 Multi · $4 (Stein wertet
+    nicht mehr „immer“, behält dafür seine Augen).
 60. `jinx` **Pechvogel** – Gewinnt dauerhaft +3 Multi, jedes Mal wenn eine Klee-Fläche kein Glück bringt · $5.
 61. `gold_vein` **Goldader** – Abrechnung: +$1 je Gold-Prägung auf deinen Würfeln (max. $4) *(nicht kopierbar)* · $5.
 62. `leadfoot` **Bleifuß** – Gewertete Blei-Würfel geben +40 Punkte und +2 Multi · $4.
@@ -311,7 +329,7 @@ Je Hand eins: `c_scatter` Streulicht, `c_pair` Zwillinge, `c_twopair` Doppelster
 | `t_azure` | Azurtinte | Azur auf bis zu 2 Flächen |
 | `t_echo` | Echo-Rune | Echo auf 1 Fläche |
 | `t_glass` | Glasbläser | Glas auf bis zu 2 Flächen |
-| `t_stone` | Steinmetz | Stein auf 1 Fläche |
+| `t_stone` | Steinmetz | Stein auf 1 Fläche (Augen bleiben; +50 Punkte im Muster) |
 | `t_clover` | Kleeblatt | Klee auf bis zu 2 Flächen |
 | `t_lead` | Bleiguss | Würfel wird Blei |
 | `t_shaper` | Former | W6 → W8 (Flächen 7 und 8 neu) |
@@ -353,7 +371,7 @@ pro Lauf, solange Auswahl übrig ist.
 | `fixation` | Die Fixierung | 3 | danach sind nur Hände erlaubt, die die zuerst gewertete Hand enthalten |
 | `fog` | Der Nebel | 1 | je Wurf landen 2 zufällige Würfel verdeckt („?“) – auch nach Nachwürfen – bis zum Werten |
 | `toll` | Der Zöllner | 1 | −$1 je Nachwurf |
-| `shackle` | Die Fessel | 1 | je Wurf ist ein zufälliger Würfel gefesselt: kann nicht gehalten werden (wird mitgewürfelt) |
+| `shackle` | Die Fessel | 1 | je Wurf ist ein zufälliger Würfel gefesselt: bleibt beim Nachwürfeln nie liegen (wird immer mitgewürfelt, sein Halten verfällt); zum Werten darf er gehalten werden |
 | `turner` | Der Wender | 2 | nach jedem Nachwurf dreht ein zufälliger Würfel (auch ein gehaltener) auf die Gegenseite |
 | `wall` | Die Mauer | 2 | Ziel ×4 |
 | `thief` | Der Dieb | 2 | ein zufälliger Talisman ist in dieser Partie deaktiviert |
@@ -512,6 +530,20 @@ automatisch als stark). Erste Messung (1.200 Läufe): Dirigent Lift 1,60 bei 62 
 gestärkt: Viererbande +8 (Lift 0,66), Schnellstraße ×2,5 (0,70), Doppeldecker +12 (0,78). Danach liegt kein neuer
 Talisman über Lift 1,6 (höchste: Dirigent ≈ 1,35–1,55, Kristallkugel/Brennglas ≈ 1,3–1,5 bei kleinen Stichproben,
 Recke/Anker/Spannweite ≈ 1,25); der Altbestand Würfelgeist (≈ 1,65) bleibt unverändert.
+
+**Halten bildet die Hand / nur Muster-Würfel werten** (Bot hält vor dem Werten genau die Würfel der gewünschten Hand,
+mit Klebrigen Fingern zusätzlich alle übrigen; Stein nur im Muster, Klebrige Finger und Würfelgeist umdefiniert):
+
+| Holzbecher Stufe 1 | Seed A (400) | Seed B (1.200) | Seed C (400) | Seed D (1.200) |
+|---|---|---|---|---|
+| vorher: Sieg / Einsatz 1 | 13,8 % / 95,8 % | 20,3 % / 96,3 % | 17,5 % / 97,3 % | – |
+| nachher: Sieg / Einsatz 1 | 17,0 % / 95,8 % | 19,6 % / 96,3 % | 16,8 % / 97,3 % | 18,0 % / 96,3 % |
+
+Die Gesamtbalance bleibt praktisch gleich: Der Bot wertete schon vorher nur die Würfel der Hand; neu sind nur der Stein
+(wertet nicht mehr „immer“, behält aber seine Augen) und die Talisman-Anpassungen. Keine Werte nachjustiert.
+`--by-talisman` (Seeds B und D, je 1.200 Läufe, mind. 25 Läufe): kein Talisman über Lift 1,6 (höchste: Meilenstein 1,49,
+Wunderkammer 1,45, Echokammer 1,40–1,43, Hauptbuch 1,43, Brennglas 1,41); Würfelgeist 0,92 / 1,36 (vorher 1,43–1,65),
+Klebrige Finger 0,93–0,97 (vorher 0,91).
 
 Änderungen gegenüber dem ersten Entwurf (alle oben eingetragen):
 - Hände: Basis-Punkte und Punkte je Stufe ×2, Basis-Multi +1 (Einsatz 1 sonst nur ~55 % geschafft).

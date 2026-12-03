@@ -124,6 +124,9 @@ test('Geduld, Erster Wurf, Uhrwerk, Würfelgeist, Rabatt hängen an Nachwürfen'
   assert.equal(by(1).length, 0);
   assert.equal(pv.steps.filter((s) => s.type === 'retrigger').length, 0);
   assert.equal(by(3)[0].amount, 3);
+  run.talismans[3].state.n = 12;
+  G.TALISMANS.spirit.onReroll(run, run.talismans[3]);
+  assert.equal(run.talismans[3].state.n, 12, 'Würfelgeist: höchstens +12');
   assert.equal(G.reroll(run).ok, false);
 });
 

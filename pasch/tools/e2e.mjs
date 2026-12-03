@@ -1,6 +1,8 @@
 // End-to-End-Durchlauf mit Playwright (Chromium): spielt einen Lauf über die Oberfläche bis mindestens Einsatz 2
 // (inkl. Wächter-Partie), testet Laden/Beutel/Werkzeug mit Zielwahl, Speichern/Fortsetzen, Sieg/Niederlage,
 // Hochformat- und Querformat-Handy-Durchlauf und dist/pasch.html per file://. Macht Screenshots aller Bildschirme.
+// Würfe: die Hand wird durch Halten gebildet – prüft Muster-/„zählt nicht“-Markierung, Scorebox und dass genau die
+// Muster-Würfel gewertet (animiert) werden.
 //
 //   node tools/serve.mjs 8093 &   node tools/e2e.mjs [--out DIR] [--port 8093] [--quick]
 import { createRequire } from 'node:module';
@@ -91,10 +93,57 @@ async function playThrow(page, { midShot } = {}) {
     await clickText(page, '.sub-play', /Nachwürfeln/);
     await until(page, () => !window.__pasch.app.rv.play.busy);
   }
+  // Die Hand wird durch Halten gebildet: genau die Würfel der besten erlaubten Hand halten (per Klick) –
+  // im ersten Wurf zusätzlich einen weiteren Würfel, der dann als „zählt nicht“ markiert sein muss.
+  const plan = await page.evaluate((extra) => {
+    const { app, G } = window.__pasch;
+    const run = app.run;
+    if (G.mustFizzle(run)) return null;
+    const top = G.throwHands(run).find((h) => h.allowed);
+    if (!top) return null;
+    const want = top.dice.slice();
+    let extraIdx = -1;
+    if (extra) {
+      // ein Zusatzwürfel, der die Hand nicht verändert: Probe auf einer Kopie
+      for (let i = 0; i < run.round.rolled.length && extraIdx < 0; i++) {
+        if (want.includes(i)) continue;
+        const copy = JSON.parse(JSON.stringify(run));
+        copy.round.rolled.forEach((r, k) => { r.held = want.includes(k) || k === i; });
+        const hh = G.heldHand(copy);
+        if (hh && hh.handId === top.handId && hh.heldNotScoring.length === 1) extraIdx = i;
+      }
+      if (extraIdx >= 0) want.push(extraIdx);
+    }
+    return { handId: top.handId, name: top.name, dice: top.dice, want, extraIdx };
+  }, !!midShot);
+  if (plan) {
+    for (let i = 0; i < await page.locator('.tray .die').count(); i++) {
+      const held = await page.evaluate((k) => !!window.__pasch.app.run.round.rolled[k].held, i);
+      if (plan.want.includes(i) !== held) await page.locator(`.tray .die[data-index="${i}"]`).click();
+    }
+    await page.waitForTimeout(150);
+    const ui = await page.evaluate(() => ({
+      pat: [...document.querySelectorAll('.tray .die')].filter((d) => d.classList.contains('die--pattern')).map((d) => Number(d.dataset.index)),
+      nc: [...document.querySelectorAll('.tray .die')].filter((d) => d.classList.contains('die--nocount')).map((d) => Number(d.dataset.index)),
+      sb: document.querySelector('.sb-name').textContent,
+      label: document.querySelector('.pat-label .pl-name') ? document.querySelector('.pat-label .pl-name').textContent : '',
+      score: document.querySelector('.play-buttons .btn--hot').getAttribute('aria-disabled'),
+    }));
+    const eq = (x, y) => JSON.stringify([...x].sort((m, n) => m - n)) === JSON.stringify([...y].sort((m, n) => m - n));
+    if (!eq(ui.pat, plan.dice)) errors.push(`${page.tag} pattern marks ${ui.pat} != ${plan.dice}`);
+    if (!eq(ui.nc, plan.extraIdx >= 0 ? [plan.extraIdx] : [])) errors.push(`${page.tag} nocount marks ${ui.nc} (extra ${plan.extraIdx})`);
+    if (ui.sb !== plan.name || ui.label !== plan.name) errors.push(`${page.tag} hand shown ${ui.sb}/${ui.label} != ${plan.name}`);
+    if (ui.score !== 'false') errors.push(`${page.tag} Werten disabled with held hand`);
+    if (midShot) log('hold check', plan.name, 'pattern', ui.pat.join(''), 'nocount', ui.nc.join(''));
+  }
   if (midShot) await shot(page, 'play-holds');
-  // Hand per Pfeiltaste einmal wechseln und zurück (Tastatur-Test)
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowLeft');
+  // gewertete Würfel mitschneiden (Animation) und mit dem Muster vergleichen
+  await page.evaluate(() => {
+    window.__scored = [];
+    if (window.__scoredObs) window.__scoredObs.disconnect();
+    window.__scoredObs = new MutationObserver(() => document.querySelectorAll('.tray .die.die--scoring').forEach((d) => { const i = Number(d.dataset.index); if (!window.__scored.includes(i)) window.__scored.push(i); }));
+    window.__scoredObs.observe(document.querySelector('.tray'), { subtree: true, attributes: true, attributeFilter: ['class'] });
+  });
   if (midShot) await page.evaluate(() => { window.__pasch.time.speed = 1; });
   await clickText(page, '.sub-play', /Werten|Fehlwurf/);
   if (midShot) {
@@ -104,6 +153,10 @@ async function playThrow(page, { midShot } = {}) {
   }
   await until(page, () => { const a = window.__pasch.app; return !a.busy && !a.rv.play.busy; }, null, 30000);
   await page.waitForTimeout(150);
+  if (plan) {
+    const scored = await page.evaluate(() => window.__scored.slice().sort((a, b) => a - b));
+    if (JSON.stringify(scored) !== JSON.stringify(plan.dice.slice().sort((a, b) => a - b))) errors.push(`${page.tag} animated dice ${scored} != pattern ${plan.dice}`);
+  }
 }
 
 async function playRound(page, shots) {
@@ -311,6 +364,8 @@ async function resumeTest(browser) {
   const after = await page.evaluate(() => JSON.stringify(window.__pasch.app.run.round.rolled));
   const shown = await page.evaluate(() => [...document.querySelectorAll('.tray .die')].map((d) => d.dataset.value + (d.classList.contains('die--held') ? 'H' : '')).join(','));
   log('resume rolled equal:', before === after, 'shown', shown);
+  const patAfter = await page.evaluate(() => [...document.querySelectorAll('.tray .die.die--pattern')].map((d) => d.dataset.index).join(','));
+  if (patAfter !== '1' && !/\?/.test(shown)) errors.push(`resume: pattern marks ${patAfter}`);
   if (before !== after) errors.push('resume: rolled state differs');
   if (!shown.includes('H')) errors.push('resume: held die not shown');
   await shot(page, 'resumed');
